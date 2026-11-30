@@ -44,4 +44,13 @@ class SettingTest extends TestCase
         $this->assertSame(1, Setting::query()->count());
         $this->assertSame('namaste', Setting::read('greeting'));
     }
+
+    public function test_forget_removes_override_so_read_falls_back_to_default(): void
+    {
+        Setting::write('greeting', 'hello');
+
+        Setting::forget('greeting');
+
+        $this->assertSame('fallback', Setting::read('greeting', 'fallback'));
+    }
 }

@@ -6,6 +6,7 @@ use Database\Factories\SettingFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
 
 /**
  * A key/value pair staff can change without a deploy.
@@ -32,9 +33,7 @@ class Setting extends Model
 
     public static function read(string $key, mixed $default = null): mixed
     {
-        $setting = static::query()->where('key', $key)->first();
-
-        return $setting === null ? $default : $setting->value;
+        return static::query()->where('key', $key)->first()?->value ?? $default;
     }
 
     public static function write(string $key, mixed $value): void
@@ -55,9 +54,8 @@ class Setting extends Model
     public static function matchWeights(): array
     {
         $defaults = config('matching.weights');
-        $stored = static::read(self::MATCH_WEIGHTS, []);
-        $merged = array_merge($defaults, array_intersect_key((array) $stored, $defaults));
+        $stored = Arr::only((array) static::read(self::MATCH_WEIGHTS, []), array_keys($defaults));
 
-        return array_map('intval', $merged);
+        return array_map('intval', [...$defaults, ...$stored]);
     }
 }
