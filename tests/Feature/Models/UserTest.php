@@ -8,6 +8,7 @@ use App\Enums\Gender;
 use App\Enums\ZodiacSign;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class UserTest extends TestCase
@@ -94,26 +95,27 @@ class UserTest extends TestCase
         $this->assertSame(AccountStatus::Active, $member->fresh()->status);
     }
 
-    public function test_banning_revokes_all_api_tokens(): void
+    #[DataProvider('lockedOutStatuses')]
+    public function test_locking_a_member_out_revokes_all_api_tokens(AccountStatus $status): void
     {
         $member = User::factory()->create();
         $member->createToken('one');
         $member->createToken('two');
 
-        $member->changeStatus(AccountStatus::Banned);
+        $member->changeStatus($status);
 
         $this->assertSame(0, $member->tokens()->count());
     }
 
-    public function test_suspending_revokes_all_api_tokens(): void
+    /**
+     * @return array<string, array{AccountStatus}>
+     */
+    public static function lockedOutStatuses(): array
     {
-        $member = User::factory()->create();
-        $member->createToken('one');
-        $member->createToken('two');
-
-        $member->changeStatus(AccountStatus::Suspended);
-
-        $this->assertSame(0, $member->tokens()->count());
+        return [
+            'banned' => [AccountStatus::Banned],
+            'suspended' => [AccountStatus::Suspended],
+        ];
     }
 
     public function test_reactivating_keeps_tokens(): void
