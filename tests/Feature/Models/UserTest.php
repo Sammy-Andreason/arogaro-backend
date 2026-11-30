@@ -93,4 +93,45 @@ class UserTest extends TestCase
 
         $this->assertSame(AccountStatus::Active, $member->fresh()->status);
     }
+
+    public function test_banning_revokes_all_api_tokens(): void
+    {
+        $member = User::factory()->create();
+        $member->createToken('one');
+        $member->createToken('two');
+
+        $member->changeStatus(AccountStatus::Banned);
+
+        $this->assertSame(0, $member->tokens()->count());
+    }
+
+    public function test_suspending_revokes_all_api_tokens(): void
+    {
+        $member = User::factory()->create();
+        $member->createToken('one');
+        $member->createToken('two');
+
+        $member->changeStatus(AccountStatus::Suspended);
+
+        $this->assertSame(0, $member->tokens()->count());
+    }
+
+    public function test_reactivating_keeps_tokens(): void
+    {
+        $member = User::factory()->create();
+        $member->createToken('one');
+
+        $member->changeStatus(AccountStatus::Active);
+
+        $this->assertSame(1, $member->tokens()->count());
+    }
+
+    public function test_refused_suspension_of_banned_member_still_revokes_tokens(): void
+    {
+        $member = User::factory()->banned()->create();
+        $member->createToken('one');
+
+        $this->assertFalse($member->changeStatus(AccountStatus::Suspended));
+        $this->assertSame(0, $member->tokens()->count());
+    }
 }

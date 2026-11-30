@@ -21,6 +21,9 @@ Staff are `admins` records, separate from app members (`users`). Locally, `migra
 creates a demo admin: `admin@arogaro.test` / `password`. To add another staff login, run
 `php artisan make:filament-user`; it resolves its model through the panel's `admin` guard, so it creates an `Admin`.
 
+The mobile API lives at `/api/v1` and authenticates with Sanctum bearer tokens (members only; staff get no tokens).
+Tokens are deleted when a member is suspended or banned.
+
 ## Stack
 
 - Laravel 13, PHP 8.5

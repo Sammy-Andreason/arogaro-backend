@@ -102,6 +102,17 @@ class UserResourceTest extends TestCase
             ->assertCanNotSeeTableRecords([$active]);
     }
 
+    public function test_banning_from_member_page_revokes_tokens(): void
+    {
+        $member = User::factory()->create();
+        $member->createToken('app');
+
+        Livewire::test(ViewUser::class, ['record' => $member->getRouteKey()])
+            ->callAction('ban');
+
+        $this->assertSame(0, $member->tokens()->count());
+    }
+
     public function test_ban_action_bans_member(): void
     {
         $member = User::factory()->create();
