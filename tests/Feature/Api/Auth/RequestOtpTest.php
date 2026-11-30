@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Notifications\OneTimeCode;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 class RequestOtpTest extends TestCase
@@ -16,14 +17,21 @@ class RequestOtpTest extends TestCase
 
     private const PHONE = '+97517123456';
 
+    private const SENT = ['message' => 'Code sent.', 'expires_in' => 300, 'resend_in' => 60];
+
+    private function requestCode(string $phone = '17123456'): TestResponse
+    {
+        return $this->postJson(route('auth.otp.request'), ['phone' => $phone]);
+    }
+
     public function test_sends_code_to_normalized_phone(): void
     {
         $this->freezeSecond();
         Notification::fake();
 
-        $this->postJson(route('auth.otp.request'), ['phone' => '17 12 34 56'])
+        $this->requestCode('17 12 34 56')
             ->assertStatus(202)
-            ->assertExactJson(['message' => 'Code sent.', 'expires_in' => 300, 'resend_in' => 60]);
+            ->assertExactJson(self::SENT);
 
         Notification::assertSentOnDemand(
             OneTimeCode::class,
@@ -37,7 +45,7 @@ class RequestOtpTest extends TestCase
     {
         Notification::fake();
 
-        $this->postJson(route('auth.otp.request'), ['phone' => self::PHONE])->assertStatus(202);
+        $this->requestCode()->assertStatus(202);
 
         $code = null;
         Notification::assertSentOnDemand(OneTimeCode::class, function ($notification) use (&$code) {
@@ -53,7 +61,7 @@ class RequestOtpTest extends TestCase
     {
         Notification::fake();
 
-        $this->postJson(route('auth.otp.request'), ['phone' => '02123456'])
+        $this->requestCode('02123456')
             ->assertStatus(422)
             ->assertJsonValidationErrors('phone');
 
@@ -73,9 +81,9 @@ class RequestOtpTest extends TestCase
         $this->freezeSecond();
         Notification::fake();
 
-        $this->postJson(route('auth.otp.request'), ['phone' => self::PHONE])->assertStatus(202);
+        $this->requestCode()->assertStatus(202);
 
-        $this->postJson(route('auth.otp.request'), ['phone' => self::PHONE])
+        $this->requestCode()
             ->assertStatus(429)
             ->assertHeader('Retry-After', '60')
             ->assertExactJson(['message' => 'Please wait before requesting another code.', 'resend_in' => 60]);
@@ -87,11 +95,11 @@ class RequestOtpTest extends TestCase
     {
         Notification::fake();
 
-        $this->postJson(route('auth.otp.request'), ['phone' => self::PHONE])->assertStatus(202);
+        $this->requestCode()->assertStatus(202);
 
         $this->travel(61)->seconds();
 
-        $this->postJson(route('auth.otp.request'), ['phone' => self::PHONE])->assertStatus(202);
+        $this->requestCode()->assertStatus(202);
     }
 
     public function test_banned_member_still_receives_code(): void
@@ -99,9 +107,9 @@ class RequestOtpTest extends TestCase
         Notification::fake();
         User::factory()->banned()->create(['phone' => self::PHONE]);
 
-        $this->postJson(route('auth.otp.request'), ['phone' => self::PHONE])
+        $this->requestCode()
             ->assertStatus(202)
-            ->assertExactJson(['message' => 'Code sent.', 'expires_in' => 300, 'resend_in' => 60]);
+            ->assertExactJson(self::SENT);
 
         Notification::assertSentOnDemandTimes(OneTimeCode::class, 1);
     }
@@ -111,12 +119,21 @@ class RequestOtpTest extends TestCase
         Notification::fake();
 
         foreach (range(1, 5) as $ignored) {
-            $this->postJson(route('auth.otp.request'), ['phone' => self::PHONE])->assertStatus(202);
+            $this->requestCode()->assertStatus(202);
             $this->travel(61)->seconds();
         }
 
-        $this->postJson(route('auth.otp.request'), ['phone' => self::PHONE])
+        $this->requestCode()
             ->assertStatus(429)
             ->assertJsonMissingPath('resend_in');
+    }
+
+    public function test_invalid_phone_is_still_throttled_per_ip(): void
+    {
+        config(['otp.requests_per_ip_per_hour' => 2]);
+
+        $this->postJson(route('auth.otp.request'), ['phone' => ['x']])->assertStatus(422);
+        $this->postJson(route('auth.otp.request'), ['phone' => ['x']])->assertStatus(422);
+        $this->postJson(route('auth.otp.request'), ['phone' => ['x']])->assertStatus(429);
     }
 }

@@ -50,4 +50,12 @@ class SmsChannelTest extends TestCase
 
         $this->sendCode();
     }
+
+    public function test_missing_route_is_rejected(): void
+    {
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Notification has no SMS route.');
+
+        (new SmsChannel)->send(new AnonymousNotifiable, new OneTimeCode('123456'));
+    }
 }

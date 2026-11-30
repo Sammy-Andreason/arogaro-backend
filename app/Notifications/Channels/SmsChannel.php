@@ -14,6 +14,11 @@ class SmsChannel
     public function send(object $notifiable, Notification $notification): void
     {
         $phone = $notifiable->routeNotificationFor('sms', $notification);
+
+        if (! is_string($phone) || $phone === '') {
+            throw new RuntimeException('Notification has no SMS route.');
+        }
+
         $message = $notification->toSms($notifiable);
 
         match (config('otp.sms_driver')) {
