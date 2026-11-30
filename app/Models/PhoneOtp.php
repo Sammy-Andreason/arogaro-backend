@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\OtpVerification;
 use Database\Factories\PhoneOtpFactory;
+use Illuminate\Database\DeadlockException;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
@@ -12,6 +13,7 @@ use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * The single live sign-in code for a phone number. Only a keyed hash of the code is stored.
@@ -49,7 +51,7 @@ class PhoneOtp extends Model
     public static function issue(string $phone): ?string
     {
         $length = config('otp.length');
-        $code = str_pad((string) random_int(0, (10 ** $length) - 1), $length, '0', STR_PAD_LEFT);
+        $code = Str::padLeft((string) random_int(0, (10 ** $length) - 1), $length, '0');
 
         try {
             DB::transaction(function () use ($phone, $code): void {
@@ -61,7 +63,7 @@ class PhoneOtp extends Model
                     'expires_at' => now()->addMinutes(config('otp.ttl_minutes')),
                 ]);
             });
-        } catch (UniqueConstraintViolationException) {
+        } catch (UniqueConstraintViolationException|DeadlockException) {
             return null;
         }
 
@@ -100,9 +102,11 @@ class PhoneOtp extends Model
             ->increment('attempts');
 
         if ($incremented === 0) {
-            $tooManyAttempts = static::whereKey($otp->id)->where('attempts', '>=', $maxAttempts)->exists();
-
-            return $tooManyAttempts ? OtpVerification::TooManyAttempts : OtpVerification::Invalid;
+            return static::whereKey($otp->id)
+                ->whereNull('consumed_at')
+                ->where('expires_at', '>', now())
+                ->where('attempts', '>=', $maxAttempts)
+                ->exists() ? OtpVerification::TooManyAttempts : OtpVerification::Invalid;
         }
 
         if (! hash_equals($otp->code_hash, static::hashCode($phone, $code))) {

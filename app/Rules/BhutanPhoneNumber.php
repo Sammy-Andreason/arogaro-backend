@@ -4,13 +4,12 @@ namespace App\Rules;
 
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Support\Str;
 use Illuminate\Translation\PotentiallyTranslatedString;
 
 class BhutanPhoneNumber implements ValidationRule
 {
     private const COUNTRY_CODE = '+975';
-
-    private const NATIONAL_NUMBER_LENGTH = 8;
 
     /**
      * Convert typed input to E.164 (+975 and 8 digits), or null when it is not a Bhutan mobile number.
@@ -21,21 +20,10 @@ class BhutanPhoneNumber implements ValidationRule
             return null;
         }
 
-        $digits = str_replace([' ', '-', '(', ')', '.'], '', $input);
+        $digits = Str::remove([' ', '-', '(', ')', '.'], $input);
+        $digits = preg_replace('/^(?:\+975|00975|975)(?=\d{8}\z)/', '', $digits);
 
-        foreach (['+975', '00975', '975'] as $countryPrefix) {
-            if (str_starts_with($digits, $countryPrefix)) {
-                $remainder = substr($digits, strlen($countryPrefix));
-
-                if (strlen($remainder) >= self::NATIONAL_NUMBER_LENGTH) {
-                    $digits = $remainder;
-                }
-
-                break;
-            }
-        }
-
-        $hasMobileShape = preg_match('/^\d{'.self::NATIONAL_NUMBER_LENGTH.'}$/', $digits) === 1
+        $hasMobileShape = preg_match('/^\d{8}\z/', $digits) === 1
             && in_array(substr($digits, 0, 2), config('otp.mobile_prefixes'), true);
 
         return $hasMobileShape ? self::COUNTRY_CODE.$digits : null;

@@ -5,6 +5,7 @@ namespace Tests\Feature\Models;
 use App\Enums\OtpVerification;
 use App\Models\PhoneOtp;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class PhoneOtpTest extends TestCase
@@ -27,10 +28,13 @@ class PhoneOtpTest extends TestCase
     public function test_issue_replaces_previous_code_for_the_phone(): void
     {
         $old = PhoneOtp::issue(self::PHONE);
-        $new = PhoneOtp::issue(self::PHONE);
+
+        do {
+            $new = PhoneOtp::issue(self::PHONE);
+        } while ($new === $old);
 
         $this->assertSame(1, PhoneOtp::count());
-        $this->assertSame(OtpVerification::Invalid, PhoneOtp::attempt(self::PHONE, $this->differentFrom($new, $old)));
+        $this->assertSame(OtpVerification::Invalid, PhoneOtp::attempt(self::PHONE, $old));
         $this->assertSame(OtpVerification::Verified, PhoneOtp::attempt(self::PHONE, $new));
     }
 
@@ -46,16 +50,33 @@ class PhoneOtpTest extends TestCase
     {
         $code = PhoneOtp::issue(self::PHONE);
 
-        $this->travel(5)->minutes();
-        $this->travel(1)->seconds();
+        $this->travel(config('otp.ttl_minutes') * 60 + 1)->seconds();
 
         $this->assertSame(OtpVerification::Invalid, PhoneOtp::attempt(self::PHONE, $code));
+    }
+
+    public function test_code_is_still_valid_just_before_expiry(): void
+    {
+        $code = PhoneOtp::issue(self::PHONE);
+
+        $this->travel(config('otp.ttl_minutes') * 60 - 1)->seconds();
+
+        $this->assertSame(OtpVerification::Verified, PhoneOtp::attempt(self::PHONE, $code));
+    }
+
+    public function test_consumed_and_expired_rows_are_invalid(): void
+    {
+        $consumed = PhoneOtp::factory()->consumed()->create();
+        $expired = PhoneOtp::factory()->expired()->create();
+
+        $this->assertSame(OtpVerification::Invalid, PhoneOtp::attempt($consumed->phone, '123456'));
+        $this->assertSame(OtpVerification::Invalid, PhoneOtp::attempt($expired->phone, '123456'));
     }
 
     public function test_code_is_refused_after_max_attempts_even_when_correct(): void
     {
         $code = PhoneOtp::issue(self::PHONE);
-        $wrong = $this->differentFrom($code);
+        $wrong = Str::padLeft((string) ((((int) $code) + 1) % 1000000), 6, '0');
 
         for ($i = 0; $i < config('otp.max_attempts'); $i++) {
             $this->assertSame(OtpVerification::Invalid, PhoneOtp::attempt(self::PHONE, $wrong));
@@ -97,14 +118,5 @@ class PhoneOtpTest extends TestCase
 
         $this->assertModelMissing($old);
         $this->assertModelExists($recent);
-    }
-
-    private function differentFrom(string ...$codes): string
-    {
-        do {
-            $candidate = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-        } while (in_array($candidate, $codes, true));
-
-        return $candidate;
     }
 }

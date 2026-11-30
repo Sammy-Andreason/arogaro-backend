@@ -3,6 +3,7 @@
 namespace Tests\Feature\Rules;
 
 use App\Rules\BhutanPhoneNumber;
+use Illuminate\Support\Facades\Validator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -27,6 +28,7 @@ class BhutanPhoneNumberTest extends TestCase
             'too long' => ['171234567', null],
             'other country' => ['+9191712345', null],
             'letters' => ['abcdefgh', null],
+            'trailing newline' => ["17123456\n", null],
             'empty string' => ['', null],
             'null' => [null, null],
             'array' => [['17123456'], null],
@@ -42,15 +44,13 @@ class BhutanPhoneNumberTest extends TestCase
 
     public function test_rule_accepts_only_normalized_numbers(): void
     {
-        $failures = [];
-        $fail = function (string $message) use (&$failures): void {
-            $failures[] = $message;
-        };
+        $passes = fn (mixed $value): bool => ! Validator::make(['phone' => $value], ['phone' => [new BhutanPhoneNumber]])->fails();
 
-        (new BhutanPhoneNumber)->validate('phone', '+97517123456', $fail);
-        $this->assertSame([], $failures);
+        $this->assertTrue($passes('+97517123456'));
+        $this->assertFalse($passes('17123456'));
+        $this->assertFalse($passes("+97517123456\n"));
 
-        (new BhutanPhoneNumber)->validate('phone', '17123456', $fail);
-        $this->assertSame(['Enter a valid Bhutan mobile number.'], $failures);
+        $validator = Validator::make(['phone' => '17123456'], ['phone' => [new BhutanPhoneNumber]]);
+        $this->assertSame('Enter a valid Bhutan mobile number.', $validator->errors()->first('phone'));
     }
 }

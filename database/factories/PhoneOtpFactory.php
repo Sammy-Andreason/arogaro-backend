@@ -19,17 +19,9 @@ class PhoneOtpFactory extends Factory
     {
         return [
             'phone' => '+97517'.fake()->unique()->numerify('######'),
-            'expires_at' => now()->addMinutes(5),
+            'code_hash' => fn (array $attributes): string => PhoneOtp::hashCode($attributes['phone'], '123456'),
+            'expires_at' => now()->addMinutes(config('otp.ttl_minutes')),
         ];
-    }
-
-    public function configure(): static
-    {
-        return $this->afterMaking(function (PhoneOtp $otp): void {
-            if ($otp->code_hash === null) {
-                $otp->code_hash = PhoneOtp::hashCode($otp->phone, '123456');
-            }
-        });
     }
 
     public function expired(): static
