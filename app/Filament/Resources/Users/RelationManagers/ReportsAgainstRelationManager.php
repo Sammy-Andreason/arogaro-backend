@@ -30,7 +30,8 @@ class ReportsAgainstRelationManager extends RelationManager
                 TextColumn::make('reason')
                     ->badge(),
                 TextColumn::make('reporter.phone')
-                    ->label('Reported by'),
+                    ->label('Reported by')
+                    ->placeholder('Deleted member'),
                 TextColumn::make('details')
                     ->placeholder('—')
                     ->limit(60)

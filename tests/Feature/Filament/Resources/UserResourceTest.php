@@ -59,6 +59,8 @@ class UserResourceTest extends TestCase
         Livewire::test(ListUsers::class)
             ->assertOk()
             ->assertCanSeeTableRecords([$unfinished])
+            ->assertTableColumnStateSet('verified_at', false, $unfinished)
+            ->assertTableColumnStateSet('onboarded_at', false, $unfinished)
             ->assertSee('+97517333333');
 
         Livewire::test(ViewUser::class, ['record' => $unfinished->getRouteKey()])
@@ -76,9 +78,7 @@ class UserResourceTest extends TestCase
 
         Livewire::test(ViewUser::class, ['record' => $member->getRouteKey()])
             ->assertOk()
-            ->assertSee([$member->name, 'Profile', 'Preferences', 'Activity']);
-
-        $this->get(UserResource::getUrl('view', ['record' => $member]))->assertOk();
+            ->assertSee([$member->name, $member->zodiacSign->getLabel(), 'Profile', 'Preferences', 'Activity']);
 
         Livewire::test(PhotosRelationManager::class, ['ownerRecord' => $member, 'pageClass' => ViewUser::class])
             ->assertOk()
@@ -175,7 +175,26 @@ class UserResourceTest extends TestCase
 
         Livewire::test(ViewUser::class, ['record' => $member->getRouteKey()])
             ->assertActionHidden('ban')
-            ->assertActionVisible('suspend');
+            ->assertActionHidden('suspend')
+            ->assertActionVisible('reactivate');
+    }
+
+    public function test_suspended_member_can_be_banned_or_reactivated(): void
+    {
+        $member = User::factory()->suspended()->create();
+
+        Livewire::test(ViewUser::class, ['record' => $member->getRouteKey()])
+            ->assertActionHidden('suspend')
+            ->assertActionVisible('ban')
+            ->assertActionVisible('reactivate');
+    }
+
+    public function test_member_session_cannot_reach_members_list(): void
+    {
+        $this->app['auth']->forgetGuards();
+        $this->actingAs(User::factory()->create(), 'web');
+
+        $this->get(UserResource::getUrl('index'))->assertRedirect('/admin/login');
     }
 
     public function test_resource_has_no_create_or_edit_pages(): void

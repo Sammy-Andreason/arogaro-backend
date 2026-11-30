@@ -5,7 +5,6 @@ namespace App\Filament\Resources\Users\Tables;
 use App\Enums\AccountStatus;
 use App\Enums\Dzongkhag;
 use App\Enums\Gender;
-use App\Models\User;
 use Filament\Actions\ViewAction;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\ImageColumn;
@@ -41,12 +40,14 @@ class UsersTable
                     ->placeholder('—'),
                 TextColumn::make('status')
                     ->badge(),
-                IconColumn::make('verified')
-                    ->state(fn (User $record): bool => $record->isVerified())
-                    ->boolean(),
-                IconColumn::make('onboarded')
-                    ->state(fn (User $record): bool => $record->isOnboarded())
-                    ->boolean(),
+                IconColumn::make('verified_at')
+                    ->label('Verified')
+                    ->boolean()
+                    ->default(false),
+                IconColumn::make('onboarded_at')
+                    ->label('Onboarded')
+                    ->boolean()
+                    ->default(false),
                 TextColumn::make('last_active_at')
                     ->label('Last active')
                     ->since()

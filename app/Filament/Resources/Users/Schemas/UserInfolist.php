@@ -2,7 +2,6 @@
 
 namespace App\Filament\Resources\Users\Schemas;
 
-use App\Enums\Gender;
 use App\Enums\SwipeAction;
 use App\Models\User;
 use App\Models\UserMatch;
@@ -46,7 +45,6 @@ class UserInfolist
                     ->placeholder('—'),
                 TextEntry::make('zodiacSign')
                     ->label('Zodiac')
-                    ->state(fn (User $record) => $record->zodiacSign)
                     ->placeholder('—'),
                 TextEntry::make('gender')
                     ->placeholder('—'),
@@ -66,9 +64,10 @@ class UserInfolist
                     ->placeholder('—'),
                 TextEntry::make('status')
                     ->badge(),
-                IconEntry::make('verified')
-                    ->state(fn (User $record): bool => $record->isVerified())
-                    ->boolean(),
+                IconEntry::make('verified_at')
+                    ->label('Verified')
+                    ->boolean()
+                    ->default(false),
                 TextEntry::make('onboarded_at')
                     ->label('Onboarded')
                     ->dateTime()
@@ -94,17 +93,17 @@ class UserInfolist
             ->schema([
                 TextEntry::make('age_range')
                     ->label('Age range')
-                    ->state(fn (User $record): string => "{$record->preferred_age_min}–{$record->preferred_age_max}"),
+                    ->state(fn (User $record): ?string => $record->preferred_age_min === null || $record->preferred_age_max === null
+                        ? null
+                        : "{$record->preferred_age_min}–{$record->preferred_age_max}")
+                    ->placeholder('—'),
                 TextEntry::make('preferred_dzongkhags')
                     ->label('Dzongkhags')
                     ->badge()
                     ->placeholder('—'),
                 TextEntry::make('interested_in')
                     ->label('Interested in')
-                    ->state(fn (User $record): array => array_map(
-                        fn (Gender $gender): string => $gender->getLabel(),
-                        $record->interestedInGenders(),
-                    ))
+                    ->state(fn (User $record): array => $record->interestedInGenders())
                     ->badge()
                     ->placeholder('—'),
             ]);
