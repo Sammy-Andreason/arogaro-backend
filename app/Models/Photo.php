@@ -71,19 +71,19 @@ class Photo extends Model
 
     public function approve(Admin $admin): void
     {
-        $this->forceFill([
-            'status' => PhotoStatus::Approved,
-            'rejection_reason' => null,
-            'reviewed_by' => $admin->id,
-            'reviewed_at' => now(),
-        ])->save();
+        $this->recordReview($admin, PhotoStatus::Approved);
     }
 
     public function reject(Admin $admin, string $reason): void
     {
+        $this->recordReview($admin, PhotoStatus::Rejected, $reason);
+    }
+
+    private function recordReview(Admin $admin, PhotoStatus $status, ?string $rejectionReason = null): void
+    {
         $this->forceFill([
-            'status' => PhotoStatus::Rejected,
-            'rejection_reason' => $reason,
+            'status' => $status,
+            'rejection_reason' => $rejectionReason,
             'reviewed_by' => $admin->id,
             'reviewed_at' => now(),
         ])->save();

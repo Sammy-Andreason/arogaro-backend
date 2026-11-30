@@ -18,11 +18,9 @@ class UserMatchFactory extends Factory
      */
     public function definition(): array
     {
-        [$first, $second] = User::factory()->count(2)->create()->sortBy('id')->values()->all();
-
         return [
-            'user_one_id' => $first->id,
-            'user_two_id' => $second->id,
+            'user_one_id' => User::factory(),
+            'user_two_id' => User::factory(),
         ];
     }
 }

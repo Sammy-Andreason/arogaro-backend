@@ -42,4 +42,13 @@ class UserMatchTest extends TestCase
         $this->assertTrue($match->otherUser($a)->is($b));
         $this->assertTrue($match->otherUser($b)->is($a));
     }
+
+    public function test_saving_stores_pair_in_canonical_order(): void
+    {
+        [$lower, $higher] = User::factory()->count(2)->create()->all();
+
+        $match = UserMatch::factory()->create(['user_one_id' => $higher->id, 'user_two_id' => $lower->id]);
+
+        $this->assertSame([$lower->id, $higher->id], [$match->fresh()->user_one_id, $match->fresh()->user_two_id]);
+    }
 }

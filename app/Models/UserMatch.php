@@ -22,6 +22,18 @@ class UserMatch extends Model
     use HasFactory;
 
     /**
+     * Keep every pair canonical (lower id first) however the row is written.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (self $match): void {
+            if ($match->user_one_id > $match->user_two_id) {
+                [$match->user_one_id, $match->user_two_id] = [$match->user_two_id, $match->user_one_id];
+            }
+        });
+    }
+
+    /**
      * Find or create the single canonical match row for two members, whichever order they are given in.
      */
     public static function between(User $a, User $b): self
@@ -51,9 +63,7 @@ class UserMatch extends Model
     #[Scope]
     protected function involving(Builder $query, User $user): void
     {
-        $query->where(fn (Builder $inner) => $inner
-            ->where('user_one_id', $user->id)
-            ->orWhere('user_two_id', $user->id));
+        $query->whereAny(['user_one_id', 'user_two_id'], $user->id);
     }
 
     public function otherUser(User $user): User
