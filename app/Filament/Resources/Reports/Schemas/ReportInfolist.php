@@ -74,9 +74,9 @@ class ReportInfolist
             ->schema([
                 TextEntry::make("{$relation}.name")
                     ->label('Name')
-                    ->state(fn (Report $record): ?string => $member($record) === null ? null : UserResource::getRecordTitle($member($record)))
+                    ->state(fn (Report $record): ?string => UserResource::memberTitle($member($record)))
                     ->placeholder('Deleted member')
-                    ->url(fn (Report $record): ?string => $member($record) === null ? null : UserResource::getUrl('view', ['record' => $member($record)])),
+                    ->url(fn (Report $record): ?string => UserResource::memberUrl($member($record))),
                 TextEntry::make("{$relation}.phone")
                     ->label('Phone')
                     ->placeholder('—'),

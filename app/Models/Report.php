@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\AccountStatus;
 use App\Enums\ReportReason;
 use App\Enums\ReportStatus;
 use Database\Factories\ReportFactory;
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\DB;
 use LogicException;
 
 /**
@@ -100,5 +102,22 @@ class Report extends Model
         }
 
         $this->refresh();
+    }
+
+    /**
+     * Close the report and, when given, move the reported member to an account status, all in one transaction.
+     * The report is resolved first, so a lost race throws before the member is touched.
+     *
+     * @throws LogicException When the outcome is Open or the report was already resolved.
+     */
+    public function resolveWithMemberStatus(Admin $admin, ReportStatus $outcome, ?AccountStatus $memberStatus = null, ?string $note = null): void
+    {
+        DB::transaction(function () use ($admin, $outcome, $memberStatus, $note): void {
+            $this->resolve($admin, $outcome, $note);
+
+            if ($memberStatus !== null) {
+                $this->reported?->changeStatus($memberStatus);
+            }
+        });
     }
 }

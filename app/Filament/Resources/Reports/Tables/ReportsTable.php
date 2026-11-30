@@ -28,12 +28,12 @@ class ReportsTable
             ->columns([
                 TextColumn::make('reported.name')
                     ->label('Reported member')
-                    ->state(fn (Report $record): ?string => $record->reported === null ? null : UserResource::getRecordTitle($record->reported))
+                    ->state(fn (Report $record): ?string => UserResource::memberTitle($record->reported))
                     ->placeholder('Deleted member')
-                    ->url(fn (Report $record): ?string => $record->reported === null ? null : UserResource::getUrl('view', ['record' => $record->reported])),
+                    ->url(fn (Report $record): ?string => UserResource::memberUrl($record->reported)),
                 TextColumn::make('reporter.name')
                     ->label('Reported by')
-                    ->state(fn (Report $record): ?string => $record->reporter === null ? null : UserResource::getRecordTitle($record->reporter))
+                    ->state(fn (Report $record): ?string => UserResource::memberTitle($record->reporter))
                     ->placeholder('Deleted member'),
                 TextColumn::make('reason')
                     ->badge(),

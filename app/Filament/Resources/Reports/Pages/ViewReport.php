@@ -7,13 +7,11 @@ use App\Enums\ReportStatus;
 use App\Filament\Resources\Reports\ReportResource;
 use App\Models\Admin;
 use App\Models\Report;
-use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Textarea;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Locked;
 use LogicException;
 
@@ -25,9 +23,11 @@ class ViewReport extends ViewRecord
     protected static string $resource = ReportResource::class;
 
     /**
-     * Whether the report was open when this page last showed it. The resolve actions key off this rather than the
-     * freshly loaded record, so a staff member acting from a stale tab is told the report was already resolved
-     * instead of their click being silently dropped.
+     * Whether the report was open when this page last showed it. Livewire reloads the record on every request and
+     * Filament silently drops clicks on hidden actions, so keying visibility off the fresh record would make a click
+     * from a stale tab (another staff member already resolved the report) do nothing with no feedback. Keying it off
+     * this flag lets that click reach Report::resolve(), which refuses atomically, and the staff member sees a
+     * danger notification instead. Cleared after every run, won or lost.
      */
     #[Locked]
     public bool $wasOpenWhenShown = false;
@@ -42,30 +42,33 @@ class ViewReport extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
-            $this->closeReportAction('dismiss', ReportStatus::Dismissed, null, Heroicon::OutlinedXCircle, 'gray', 'Report dismissed')
+            $this->closeReportAction(name: 'dismiss', outcome: ReportStatus::Dismissed, successTitle: 'Report dismissed')
+                ->icon(Heroicon::OutlinedXCircle)
+                ->color('gray')
                 ->modalDescription('Close the report without action against the member.'),
-            $this->closeReportAction('suspendMember', ReportStatus::Actioned, AccountStatus::Suspended, Heroicon::OutlinedPauseCircle, 'warning', 'Member suspended')
+            $this->closeReportAction(name: 'suspendMember', outcome: ReportStatus::Actioned, successTitle: 'Member suspended', memberStatus: AccountStatus::Suspended)
                 ->label('Suspend member')
-                ->modalDescription('The member is hidden from other members until reactivated.')
                 ->visible(fn (Report $record): bool => $this->wasOpenWhenShown
                     && $record->reported !== null
                     && $record->reported->status !== AccountStatus::Banned),
-            $this->closeReportAction('banMember', ReportStatus::Actioned, AccountStatus::Banned, Heroicon::OutlinedNoSymbol, 'danger', 'Member banned')
+            $this->closeReportAction(name: 'banMember', outcome: ReportStatus::Actioned, successTitle: 'Member banned', memberStatus: AccountStatus::Banned)
                 ->label('Ban member')
-                ->modalDescription('The member is removed from discovery and cannot use the app.')
                 ->visible(fn (Report $record): bool => $this->wasOpenWhenShown && $record->reported !== null),
         ];
     }
 
     /**
-     * A header action that closes the report with the given outcome and, when given, moves the reported member to an
-     * account status. The report is resolved first, so if another staff member got there first nothing else changes.
+     * A confirmed header action that closes the report with the given outcome and, when given, moves the reported
+     * member to an account status (taking that status's icon, colour and confirmation text). A report someone else
+     * already resolved shows the failure notification and changes nothing.
      */
-    private function closeReportAction(string $name, ReportStatus $outcome, ?AccountStatus $memberStatus, BackedEnum $icon, string $color, string $successTitle): Action
+    private function closeReportAction(string $name, ReportStatus $outcome, string $successTitle, ?AccountStatus $memberStatus = null): Action
     {
         return Action::make($name)
-            ->icon($icon)
-            ->color($color)
+            ->when($memberStatus !== null, fn (Action $action): Action => $action
+                ->icon($memberStatus->getIcon())
+                ->color($memberStatus->getColor())
+                ->modalDescription($memberStatus->moderationDescription()))
             ->requiresConfirmation()
             ->schema([
                 Textarea::make('resolution_note')
@@ -77,23 +80,11 @@ class ViewReport extends ViewRecord
             ->failureNotificationTitle('This report was already resolved')
             ->visible(fn (): bool => $this->wasOpenWhenShown)
             ->action(function (Report $record, array $data, Action $action) use ($outcome, $memberStatus): void {
-                $resolved = DB::transaction(function () use ($record, $data, $outcome, $memberStatus): bool {
-                    try {
-                        $record->resolve($this->currentAdmin(), $outcome, $data['resolution_note'] ?? null);
-                    } catch (LogicException) {
-                        return false;
-                    }
-
-                    if ($memberStatus !== null) {
-                        $record->reported->changeStatus($memberStatus);
-                    }
-
-                    return true;
-                });
-
                 $this->wasOpenWhenShown = false;
 
-                if (! $resolved) {
+                try {
+                    $record->resolveWithMemberStatus($this->currentAdmin(), $outcome, $memberStatus, $data['resolution_note'] ?? null);
+                } catch (LogicException) {
                     $record->refresh();
                     $action->failure();
 

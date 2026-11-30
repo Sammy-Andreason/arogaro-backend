@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Models;
 
+use App\Enums\AccountStatus;
 use App\Enums\ReportStatus;
 use App\Models\Admin;
 use App\Models\Report;
@@ -88,5 +89,36 @@ class ReportTest extends TestCase
         $this->assertNull($report->reported_id);
         $this->assertNull($report->reported);
         $this->assertNotNull($report->reporter);
+    }
+
+    public function test_resolve_with_member_status_actions_report_and_changes_member(): void
+    {
+        $admin = Admin::factory()->create();
+        $report = Report::factory()->create();
+
+        $report->resolveWithMemberStatus($admin, ReportStatus::Actioned, AccountStatus::Banned, 'Scam messages');
+
+        $fresh = $report->fresh();
+        $this->assertSame(ReportStatus::Actioned, $fresh->status);
+        $this->assertSame('Scam messages', $fresh->resolution_note);
+        $this->assertSame(AccountStatus::Banned, $fresh->reported->status);
+        $this->assertSame(AccountStatus::Active, $fresh->reporter->status);
+    }
+
+    public function test_resolve_with_member_status_leaves_member_untouched_when_resolved_elsewhere(): void
+    {
+        $report = Report::factory()->create();
+        Report::findOrFail($report->id)->resolve(Admin::factory()->create(), ReportStatus::Dismissed);
+
+        try {
+            $report->resolveWithMemberStatus(Admin::factory()->create(), ReportStatus::Actioned, AccountStatus::Banned);
+            $this->fail('Expected a LogicException for a report resolved elsewhere.');
+        } catch (LogicException $exception) {
+            $this->assertSame('Report already resolved.', $exception->getMessage());
+        }
+
+        $fresh = $report->fresh();
+        $this->assertSame(ReportStatus::Dismissed, $fresh->status);
+        $this->assertSame(AccountStatus::Active, $fresh->reported->status);
     }
 }

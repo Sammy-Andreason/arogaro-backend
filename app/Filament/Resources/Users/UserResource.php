@@ -43,6 +43,22 @@ class UserResource extends Resource
         return filled($record->name) ? $record->name : $record->phone;
     }
 
+    /**
+     * Title for a member shown on another resource's page; null once the account is deleted, so callers show a placeholder.
+     */
+    public static function memberTitle(?User $member): ?string
+    {
+        return $member === null ? null : static::getRecordTitle($member);
+    }
+
+    /**
+     * Link to a member's view page from another resource; null once the account is deleted.
+     */
+    public static function memberUrl(?User $member): ?string
+    {
+        return $member === null ? null : static::getUrl('view', ['record' => $member]);
+    }
+
     public static function infolist(Schema $schema): Schema
     {
         return UserInfolist::configure($schema);

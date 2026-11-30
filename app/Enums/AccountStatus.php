@@ -4,9 +4,11 @@ namespace App\Enums;
 
 use App\Enums\Concerns\HasHeadlineLabel;
 use Filament\Support\Contracts\HasColor;
+use Filament\Support\Contracts\HasIcon;
 use Filament\Support\Contracts\HasLabel;
+use Filament\Support\Icons\Heroicon;
 
-enum AccountStatus: string implements HasColor, HasLabel
+enum AccountStatus: string implements HasColor, HasIcon, HasLabel
 {
     use HasHeadlineLabel;
 
@@ -20,6 +22,30 @@ enum AccountStatus: string implements HasColor, HasLabel
             self::Active => 'success',
             self::Suspended => 'warning',
             self::Banned => 'danger',
+        };
+    }
+
+    /**
+     * Shared by the badges and the staff moderation actions that move a member into this status.
+     */
+    public function getIcon(): Heroicon
+    {
+        return match ($this) {
+            self::Active => Heroicon::OutlinedArrowPath,
+            self::Suspended => Heroicon::OutlinedPauseCircle,
+            self::Banned => Heroicon::OutlinedNoSymbol,
+        };
+    }
+
+    /**
+     * Confirmation text for a staff action that moves a member into this status.
+     */
+    public function moderationDescription(): string
+    {
+        return match ($this) {
+            self::Active => 'The member can use the app and appears in discovery again.',
+            self::Suspended => 'The member is hidden from other members until reactivated.',
+            self::Banned => 'The member is removed from discovery and cannot use the app.',
         };
     }
 }
