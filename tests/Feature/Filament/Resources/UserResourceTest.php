@@ -201,4 +201,18 @@ class UserResourceTest extends TestCase
     {
         $this->assertSame(['index', 'view'], array_keys(UserResource::getPages()));
     }
+
+    public function test_photos_tab_shows_every_status_without_member_column(): void
+    {
+        $member = User::factory()->create();
+        $photos = [
+            Photo::factory()->for($member)->create(['position' => 1]),
+            Photo::factory()->approved()->for($member)->create(['position' => 2]),
+            Photo::factory()->rejected()->for($member)->create(['position' => 3]),
+        ];
+
+        Livewire::test(PhotosRelationManager::class, ['ownerRecord' => $member, 'pageClass' => ViewUser::class])
+            ->assertCanSeeTableRecords($photos)
+            ->assertTableColumnHidden('user.name');
+    }
 }

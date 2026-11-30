@@ -87,4 +87,20 @@ class PhotoResourceTest extends TestCase
 
         $this->assertSame(3, Photo::where('status', PhotoStatus::Approved)->where('reviewed_by', $this->admin->id)->count());
     }
+
+    public function test_bulk_approve_keeps_review_of_already_approved_photos(): void
+    {
+        $user = User::factory()->create();
+        $earlier = Admin::factory()->create();
+        $alreadyApproved = Photo::factory()->approved()->for($user)->create(['reviewed_by' => $earlier->id]);
+        $pending = Photo::factory()->for($user)->create();
+
+        Livewire::test(ListPhotos::class)
+            ->filterTable('status', null)
+            ->selectTableRecords([$alreadyApproved, $pending])
+            ->callAction(TestAction::make('approveSelected')->table()->bulk());
+
+        $this->assertSame($earlier->id, $alreadyApproved->refresh()->reviewed_by);
+        $this->assertSame($this->admin->id, $pending->refresh()->reviewed_by);
+    }
 }

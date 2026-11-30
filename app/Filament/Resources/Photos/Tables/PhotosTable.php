@@ -4,10 +4,12 @@ namespace App\Filament\Resources\Photos\Tables;
 
 use App\Enums\PhotoStatus;
 use App\Filament\Resources\Users\UserResource;
+use App\Models\Admin;
 use App\Models\Photo;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
+use Filament\Facades\Filament;
 use Filament\Forms\Components\Textarea;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\ImageColumn;
@@ -26,8 +28,8 @@ class PhotosTable
     public static function configure(Table $table, bool $forReviewQueue = true): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['user', 'reviewer']))
-            ->defaultSort($forReviewQueue ? 'created_at' : 'position')
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with($forReviewQueue ? ['user', 'reviewer'] : ['reviewer']))
+            ->defaultSort($forReviewQueue ? 'created_at' : null)
             ->columns([
                 ImageColumn::make('url')
                     ->label('Photo')
@@ -43,7 +45,7 @@ class PhotosTable
                 TextColumn::make('rejection_reason')
                     ->placeholder('—')
                     ->wrap()
-                    ->visible(! $forReviewQueue),
+                    ->toggleable(isToggledHiddenByDefault: $forReviewQueue),
                 TextColumn::make('created_at')
                     ->label('Uploaded')
                     ->since()
@@ -51,6 +53,11 @@ class PhotosTable
                 TextColumn::make('reviewer.name')
                     ->label('Reviewed by')
                     ->placeholder('Not yet'),
+                TextColumn::make('reviewed_at')
+                    ->label('Reviewed')
+                    ->since()
+                    ->placeholder('Not yet')
+                    ->toggleable(),
             ])
             ->filters([
                 SelectFilter::make('status')
@@ -64,7 +71,7 @@ class PhotosTable
                     ->successNotificationTitle('Photo approved')
                     ->visible(fn (Photo $record): bool => $record->status !== PhotoStatus::Approved)
                     ->action(function (Photo $record, Action $action): void {
-                        $record->approve(auth('admin')->user());
+                        $record->approve(self::currentAdmin());
                         $action->success();
                     }),
                 Action::make('reject')
@@ -81,7 +88,7 @@ class PhotosTable
                     ->successNotificationTitle('Photo rejected')
                     ->visible(fn (Photo $record): bool => $record->status !== PhotoStatus::Rejected)
                     ->action(function (Photo $record, array $data, Action $action): void {
-                        $record->reject(auth('admin')->user(), $data['rejection_reason']);
+                        $record->reject(self::currentAdmin(), $data['rejection_reason']);
                         $action->success();
                     }),
             ])
@@ -95,11 +102,18 @@ class PhotosTable
                         ->successNotificationTitle('Photos approved')
                         ->deselectRecordsAfterCompletion()
                         ->action(function (Collection $records, BulkAction $action): void {
-                            $admin = auth('admin')->user();
-                            $records->each(fn (Photo $photo) => $photo->approve($admin));
+                            $admin = self::currentAdmin();
+                            $records
+                                ->reject(fn (Photo $photo): bool => $photo->status === PhotoStatus::Approved)
+                                ->each(fn (Photo $photo) => $photo->approve($admin));
                             $action->success();
                         }),
                 ]),
             ]);
+    }
+
+    private static function currentAdmin(): Admin
+    {
+        return Filament::auth()->user();
     }
 }

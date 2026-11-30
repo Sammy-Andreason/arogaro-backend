@@ -2,7 +2,6 @@
 
 namespace App\Filament\Resources\Photos;
 
-use App\Enums\PhotoStatus;
 use App\Filament\Resources\Photos\Pages\ListPhotos;
 use App\Filament\Resources\Photos\Tables\PhotosTable;
 use App\Models\Photo;
@@ -26,7 +25,7 @@ class PhotoResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        $pending = Photo::query()->where('status', PhotoStatus::Pending)->count();
+        $pending = Photo::pending()->count();
 
         return $pending > 0 ? (string) $pending : null;
     }
