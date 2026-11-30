@@ -1,0 +1,126 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\OtpVerification;
+use Database\Factories\PhoneOtpFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\MassPrunable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * The single live sign-in code for a phone number. Only a keyed hash of the code is stored.
+ */
+#[Fillable(['phone', 'code_hash', 'expires_at'])]
+#[Hidden(['code_hash'])]
+class PhoneOtp extends Model
+{
+    /** @use HasFactory<PhoneOtpFactory> */
+    use HasFactory, MassPrunable;
+
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'expires_at' => 'datetime',
+            'consumed_at' => 'datetime',
+            'attempts' => 'integer',
+        ];
+    }
+
+    public static function hashCode(string $phone, string $code): string
+    {
+        return hash_hmac('sha256', $phone.'|'.$code, config('app.key'));
+    }
+
+    /**
+     * Replace the phone's code with a fresh one and return it in plain text, the only time it exists.
+     * Returns null when a concurrent request issued a code first; callers treat that as the resend cooldown.
+     */
+    public static function issue(string $phone): ?string
+    {
+        $length = config('otp.length');
+        $code = str_pad((string) random_int(0, (10 ** $length) - 1), $length, '0', STR_PAD_LEFT);
+
+        try {
+            DB::transaction(function () use ($phone, $code): void {
+                static::where('phone', $phone)->delete();
+
+                static::create([
+                    'phone' => $phone,
+                    'code_hash' => static::hashCode($phone, $code),
+                    'expires_at' => now()->addMinutes(config('otp.ttl_minutes')),
+                ]);
+            });
+        } catch (UniqueConstraintViolationException) {
+            return null;
+        }
+
+        return $code;
+    }
+
+    public static function secondsUntilResend(string $phone): int
+    {
+        $row = static::where('phone', $phone)->first();
+
+        if ($row === null) {
+            return 0;
+        }
+
+        return max(0, (int) ceil(config('otp.resend_cooldown_seconds') - $row->created_at->diffInSeconds(now())));
+    }
+
+    /**
+     * Check a submitted code. Every step is a conditional update, so concurrent guesses cannot exceed
+     * the attempt limit and a correct code can be consumed only once.
+     */
+    public static function attempt(string $phone, string $code): OtpVerification
+    {
+        $otp = static::where('phone', $phone)->first();
+
+        if ($otp === null || $otp->consumed_at !== null || $otp->expires_at->lte(now())) {
+            return OtpVerification::Invalid;
+        }
+
+        $maxAttempts = config('otp.max_attempts');
+
+        $incremented = static::whereKey($otp->id)
+            ->whereNull('consumed_at')
+            ->where('expires_at', '>', now())
+            ->where('attempts', '<', $maxAttempts)
+            ->increment('attempts');
+
+        if ($incremented === 0) {
+            $tooManyAttempts = static::whereKey($otp->id)->where('attempts', '>=', $maxAttempts)->exists();
+
+            return $tooManyAttempts ? OtpVerification::TooManyAttempts : OtpVerification::Invalid;
+        }
+
+        if (! hash_equals($otp->code_hash, static::hashCode($phone, $code))) {
+            return OtpVerification::Invalid;
+        }
+
+        $consumed = static::whereKey($otp->id)
+            ->whereNull('consumed_at')
+            ->update(['consumed_at' => now()]);
+
+        return $consumed === 0 ? OtpVerification::Invalid : OtpVerification::Verified;
+    }
+
+    /**
+     * @return Builder<static>
+     */
+    public function prunable(): Builder
+    {
+        return static::where('expires_at', '<', now()->subDay());
+    }
+}
