@@ -2,24 +2,27 @@
 
 namespace Database\Seeders;
 
-use App\Models\User;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
+use App\Models\Admin;
 use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
 {
-    use WithoutModelEvents;
-
     /**
-     * Seed the application's database.
+     * Seed the application's database. Demo members and the demo admin are local-only.
      */
     public function run(): void
     {
-        // User::factory(10)->create();
+        $this->call(InterestSeeder::class);
 
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
-        ]);
+        if (! app()->isLocal()) {
+            return;
+        }
+
+        Admin::firstOrCreate(
+            ['email' => 'admin@arogaro.test'],
+            ['name' => 'Demo Admin', 'password' => 'password'],
+        );
+
+        $this->call(DemoMemberSeeder::class);
     }
 }

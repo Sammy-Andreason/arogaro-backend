@@ -13,10 +13,13 @@ The MVP is matchmaking only. See `docs/mvp-matchmaking.md` in the main AroGaro p
 composer install
 cp .env.example .env
 php artisan key:generate
-php artisan migrate
-php artisan make:filament-user   # create a staff login
+php artisan migrate:fresh --seed # interests, plus demo members and a demo admin when APP_ENV=local
 php artisan serve                # then open http://localhost:8000/admin
 ```
+
+Staff are `admins` records, separate from app members (`users`). Locally, `migrate:fresh --seed`
+creates a demo admin: `admin@arogaro.test` / `password`. To add another staff login, run
+`php artisan make:filament-user`; it resolves its model through the panel's `admin` guard, so it creates an `Admin`.
 
 ## Stack
 
