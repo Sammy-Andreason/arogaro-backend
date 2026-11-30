@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Exceptions\MemberLockedOut;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -14,14 +15,13 @@ class EnsureMemberIsActive
     public function handle(Request $request, Closure $next): Response
     {
         $member = $request->user();
-        $refusal = $member->status->signInRefusal();
 
-        if ($refusal === null) {
+        if ($member->status->signInRefusal() === null) {
             return $next($request);
         }
 
         $member->currentAccessToken()->delete();
 
-        return response()->json(['message' => $refusal, 'status' => $member->status->value], 403);
+        throw new MemberLockedOut($member);
     }
 }

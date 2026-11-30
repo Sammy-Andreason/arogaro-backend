@@ -11,12 +11,9 @@ class MeTest extends TestCase
 {
     use RefreshDatabase;
 
-    /**
-     * @return array<string, string>
-     */
-    private function bearer(User $member): array
+    private function tokenFor(User $member): string
     {
-        return ['Authorization' => 'Bearer '.$member->createToken('test')->plainTextToken];
+        return $member->createToken('test')->plainTextToken;
     }
 
     public function test_requires_token(): void
@@ -28,7 +25,7 @@ class MeTest extends TestCase
     {
         $member = User::factory()->create(['first_name' => 'Tshering']);
 
-        $this->getJson(route('me.show'), $this->bearer($member))
+        $this->withToken($this->tokenFor($member))->getJson(route('me.show'))
             ->assertOk()
             ->assertJsonPath('data.id', $member->id)
             ->assertJsonPath('data.phone', $member->phone)
@@ -41,10 +38,10 @@ class MeTest extends TestCase
     public function test_token_of_suspended_member_is_refused_and_revoked(): void
     {
         $member = User::factory()->create();
-        $headers = $this->bearer($member);
+        $token = $this->tokenFor($member);
         $member->forceFill(['status' => AccountStatus::Suspended])->save();
 
-        $this->getJson(route('me.show'), $headers)
+        $this->withToken($token)->getJson(route('me.show'))
             ->assertForbidden()
             ->assertExactJson(['message' => 'This account is suspended.', 'status' => 'suspended']);
 
@@ -55,21 +52,21 @@ class MeTest extends TestCase
     {
         $this->travelTo(now()->startOfSecond());
         $member = User::factory()->create();
-        $headers = $this->bearer($member);
+        $token = $this->tokenFor($member);
         $updatedAt = $member->fresh()->updated_at;
 
-        $this->getJson(route('me.show'), $headers)->assertOk();
+        $this->withToken($token)->getJson(route('me.show'))->assertOk();
         $first = $member->fresh()->last_active_at;
         $this->assertEquals(now(), $first);
 
         $this->travel(2)->minutes();
         $this->app['auth']->forgetGuards();
-        $this->getJson(route('me.show'), $headers)->assertOk();
+        $this->withToken($token)->getJson(route('me.show'))->assertOk();
         $this->assertEquals($first, $member->fresh()->last_active_at);
 
         $this->travel(4)->minutes();
         $this->app['auth']->forgetGuards();
-        $this->getJson(route('me.show'), $headers)->assertOk();
+        $this->withToken($token)->getJson(route('me.show'))->assertOk();
         $this->assertEquals(now(), $member->fresh()->last_active_at);
 
         $this->assertEquals($updatedAt, $member->fresh()->updated_at);

@@ -136,4 +136,26 @@ class UserTest extends TestCase
         $this->assertFalse($member->changeStatus(AccountStatus::Suspended));
         $this->assertSame(0, $member->tokens()->count());
     }
+
+    public function test_sign_in_with_verified_phone_creates_a_verified_member(): void
+    {
+        $member = User::signInWithVerifiedPhone('+97517123456');
+
+        $this->assertTrue($member->wasRecentlyCreated);
+        $this->assertNotNull($member->fresh()->phone_verified_at);
+        $this->assertSame(AccountStatus::Active, $member->fresh()->status);
+    }
+
+    public function test_sign_in_with_verified_phone_reuses_and_stamps_an_existing_member(): void
+    {
+        $existing = User::factory()->create(['phone' => '+97517123456']);
+        $existing->forceFill(['phone_verified_at' => null])->save();
+
+        $member = User::signInWithVerifiedPhone('+97517123456');
+
+        $this->assertFalse($member->wasRecentlyCreated);
+        $this->assertTrue($member->is($existing));
+        $this->assertSame(1, User::count());
+        $this->assertNotNull($existing->fresh()->phone_verified_at);
+    }
 }

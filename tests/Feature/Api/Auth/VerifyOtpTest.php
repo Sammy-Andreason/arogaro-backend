@@ -7,6 +7,7 @@ use App\Models\PhoneOtp;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class VerifyOtpTest extends TestCase
@@ -47,7 +48,7 @@ class VerifyOtpTest extends TestCase
 
         $this->app['auth']->forgetGuards();
 
-        $this->getJson('/api/v1/me', ['Authorization' => 'Bearer '.$response->json('token')])->assertOk();
+        $this->withToken($response->json('token'))->getJson(route('me.show'))->assertOk();
     }
 
     public function test_existing_member_signs_in_without_duplicate(): void
@@ -94,24 +95,25 @@ class VerifyOtpTest extends TestCase
             ->assertJsonPath('errors.code', ['Too many incorrect attempts. Request a new code.']);
     }
 
-    public function test_banned_member_is_refused_without_token(): void
+    /**
+     * @return array<string, array{AccountStatus, string}>
+     */
+    public static function lockedOutStatuses(): array
     {
-        $this->memberWithStatus(AccountStatus::Banned);
-
-        $this->verify($this->issueCode())
-            ->assertForbidden()
-            ->assertExactJson(['message' => 'This account has been banned.', 'status' => 'banned']);
-
-        $this->assertDatabaseCount('personal_access_tokens', 0);
+        return [
+            'banned' => [AccountStatus::Banned, 'This account has been banned.'],
+            'suspended' => [AccountStatus::Suspended, 'This account is suspended.'],
+        ];
     }
 
-    public function test_suspended_member_is_refused_without_token(): void
+    #[DataProvider('lockedOutStatuses')]
+    public function test_locked_out_member_is_refused_without_token(AccountStatus $status, string $message): void
     {
-        $this->memberWithStatus(AccountStatus::Suspended);
+        $this->memberWithStatus($status);
 
         $this->verify($this->issueCode())
             ->assertForbidden()
-            ->assertExactJson(['message' => 'This account is suspended.', 'status' => 'suspended']);
+            ->assertExactJson(['message' => $message, 'status' => $status->value]);
 
         $this->assertDatabaseCount('personal_access_tokens', 0);
     }

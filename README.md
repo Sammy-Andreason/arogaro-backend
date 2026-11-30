@@ -35,6 +35,8 @@ Send `Authorization: Bearer <token>` on authenticated routes. v1 accepts +975 (B
 | GET | `/api/v1/me` | The signed-in member. |
 | POST | `/api/v1/auth/logout` | Revokes the current token only. |
 
+- A suspended or banned member gets 403 `{"message", "status"}` from verify and from every authenticated route.
+- `GET /me` wraps the member in `data`; verify returns it under `user`.
 - Until an SMS provider is chosen, codes are written to the log (`php artisan pail`) and the sender refuses to run in production (`OTP_SMS_DRIVER`).
 - Only the cooldown 429 on `auth/otp/request` carries `resend_in`; other 429s do not.
 - Per-IP limits need `trustProxies` configured once the deployment is known. Behind a load balancer every member would otherwise share one IP limit.

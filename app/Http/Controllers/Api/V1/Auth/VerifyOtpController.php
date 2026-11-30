@@ -3,12 +3,12 @@
 namespace App\Http\Controllers\Api\V1\Auth;
 
 use App\Enums\OtpVerification;
+use App\Exceptions\MemberLockedOut;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\VerifyOtpRequest;
 use App\Http\Resources\UserResource;
 use App\Models\PhoneOtp;
 use App\Models\User;
-use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\ValidationException;
 
@@ -18,6 +18,7 @@ class VerifyOtpController extends Controller
      * Exchange a sign-in code for an API token, creating an unfinished member the first time a phone signs in.
      *
      * @throws ValidationException
+     * @throws MemberLockedOut
      */
     public function __invoke(VerifyOtpRequest $request): JsonResponse
     {
@@ -32,44 +33,17 @@ class VerifyOtpController extends Controller
             }]);
         }
 
-        [$member, $isNewMember] = $this->findOrCreateMember($phone);
+        $member = User::signInWithVerifiedPhone($phone);
 
-        if ($member->phone_verified_at === null) {
-            $member->forceFill(['phone_verified_at' => now()])->save();
-        }
-
-        $refusal = $member->status->signInRefusal();
-
-        if ($refusal !== null) {
-            return response()->json(['message' => $refusal, 'status' => $member->status->value], 403);
+        if ($member->status->signInRefusal() !== null) {
+            throw new MemberLockedOut($member);
         }
 
         return response()->json([
             'token' => $member->createToken($request->validated('device_name') ?? 'mobile')->plainTextToken,
             'token_type' => 'Bearer',
-            'new_member' => $isNewMember,
+            'new_member' => $member->wasRecentlyCreated,
             'user' => new UserResource($member),
         ]);
-    }
-
-    /**
-     * @return array{0: User, 1: bool} The member, and whether this request created it.
-     */
-    private function findOrCreateMember(string $phone): array
-    {
-        $member = User::where('phone', $phone)->first();
-
-        if ($member !== null) {
-            return [$member, false];
-        }
-
-        try {
-            $member = (new User)->forceFill(['phone' => $phone, 'phone_verified_at' => now()]);
-            $member->save();
-
-            return [$member, true];
-        } catch (UniqueConstraintViolationException) {
-            return [User::where('phone', $phone)->firstOrFail(), false];
-        }
     }
 }

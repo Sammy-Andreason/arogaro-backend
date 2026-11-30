@@ -225,6 +225,23 @@ class User extends Authenticatable
         return $this->verified_at !== null;
     }
 
+    /**
+     * Find or create the member who owns a phone that has just passed a one-time code, and mark the phone verified.
+     * Safe against two sign-ins creating the same member at once.
+     */
+    public static function signInWithVerifiedPhone(string $phone): static
+    {
+        $member = static::unguarded(
+            fn () => static::createOrFirst(['phone' => $phone], ['phone_verified_at' => now()]),
+        );
+
+        if ($member->phone_verified_at === null) {
+            $member->forceFill(['phone_verified_at' => now()])->save();
+        }
+
+        return $member;
+    }
+
     public function isOnboarded(): bool
     {
         return $this->onboarded_at !== null;

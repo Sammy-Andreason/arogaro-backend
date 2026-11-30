@@ -16,12 +16,12 @@ class LogoutTest extends TestCase
         $first = $member->createToken('first')->plainTextToken;
         $second = $member->createToken('second')->plainTextToken;
 
-        $this->postJson(route('auth.logout'), [], ['Authorization' => 'Bearer '.$first])->assertNoContent();
+        $this->withToken($first)->postJson(route('auth.logout'))->assertNoContent();
 
         $this->app['auth']->forgetGuards();
-        $this->getJson(route('me.show'), ['Authorization' => 'Bearer '.$first])->assertUnauthorized();
+        $this->withToken($first)->getJson(route('me.show'))->assertUnauthorized();
 
         $this->app['auth']->forgetGuards();
-        $this->getJson(route('me.show'), ['Authorization' => 'Bearer '.$second])->assertOk();
+        $this->withToken($second)->getJson(route('me.show'))->assertOk();
     }
 }
