@@ -24,6 +24,22 @@ creates a demo admin: `admin@arogaro.test` / `password`. To add another staff lo
 The mobile API lives at `/api/v1` and authenticates with Sanctum bearer tokens (members only; staff get no tokens).
 Tokens are deleted when a member is suspended or banned.
 
+## API (v1)
+
+Send `Authorization: Bearer <token>` on authenticated routes. v1 accepts +975 (Bhutan) phone numbers only.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | `/api/v1/auth/otp/request` | Send a sign-in code to `phone`. |
+| POST | `/api/v1/auth/otp/verify` | `phone`, `code`, optional `device_name`. Returns a token; creates the member on first sign-in. |
+| GET | `/api/v1/me` | The signed-in member. |
+| POST | `/api/v1/auth/logout` | Revokes the current token only. |
+
+- Until an SMS provider is chosen, codes are written to the log (`php artisan pail`) and the sender refuses to run in production (`OTP_SMS_DRIVER`).
+- Only the cooldown 429 on `auth/otp/request` carries `resend_in`; other 429s do not.
+- Per-IP limits need `trustProxies` configured once the deployment is known. Behind a load balancer every member would otherwise share one IP limit.
+- In production, `php artisan schedule:run` must run every minute so expired codes are pruned.
+
 ## Stack
 
 - Laravel 13, PHP 8.5

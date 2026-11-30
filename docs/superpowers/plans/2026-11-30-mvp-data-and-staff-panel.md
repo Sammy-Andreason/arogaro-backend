@@ -257,7 +257,7 @@ Task 1 commits this work; don't rewrite it without cause:
 
 ## Roadmap after this plan (outline only; each gets its own plan)
 
-3. **Sign-in API.** Install Sanctum (needs dependency approval). Add a `phone_otps` table and an `OtpSender` interface with a log driver until an SMS provider is chosen. Routes `POST /auth/otp/request` and `/auth/otp/verify` (throttled, with hashed codes, 5-minute expiry and max attempts). Banned or suspended members are refused, and banning revokes their tokens: hook into `User::changeStatus`.
+3. **Sign-in API.** (Done: see `2026-12-01-sign-in-api.md`.) Install Sanctum (needs dependency approval). Add a `phone_otps` table and an `OtpSender` interface with a log driver until an SMS provider is chosen. Routes `POST /auth/otp/request` and `/auth/otp/verify` (throttled, with hashed codes, 5-minute expiry and max attempts). Banned or suspended members are refused, and banning revokes their tokens: hook into `User::changeStatus`.
 4. **Profile & preferences API:** `GET/PUT /me`, `GET/PUT /me/preferences` (age min 18 and min ≤ max, at least one dzongkhag), `POST /me/photos` (image validation, public disk, max 6). Define the rule that sets `onboarded_at`.
 5. **Matching:** a `DiscoverQuery` with the spec's Stage 1 hard filters as SQL (both-way gender via the `interested_in_*` columns, both-way age via birthday date ranges, dzongkhag, unswiped, not blocked either way, `discoverable()`). A `MatchScorer` for Stage 2, using `Setting::matchWeights()` and the boosts from `config('matching.boosts')`, capped at 100. `GET /discover` paginated.
 6. **Swipes & matches:** `POST /swipes` (idempotent per pair; a mutual like creates `UserMatch::between` inside a transaction and the response says `matched: true`), and `GET /matches`.
