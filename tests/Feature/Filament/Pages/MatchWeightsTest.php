@@ -69,6 +69,34 @@ class MatchWeightsTest extends TestCase
         $this->assertNull(Setting::read(Setting::MATCH_WEIGHTS));
     }
 
+    public function test_save_rejects_weights_totalling_under_100(): void
+    {
+        Livewire::test(MatchWeights::class)
+            ->fillForm(['purpose' => 10])
+            ->call('save')
+            ->assertHasFormErrors(['purpose'])
+            ->assertSee('Weights must add up to 100 (currently 80).');
+
+        $this->assertNull(Setting::read(Setting::MATCH_WEIGHTS));
+    }
+
+    public function test_save_rejects_single_weight_over_100(): void
+    {
+        Livewire::test(MatchWeights::class)
+            ->fillForm([
+                'purpose' => 101,
+                'interests' => 0,
+                'language' => 0,
+                'dzongkhag' => 0,
+                'age' => 0,
+                'qualification' => 0,
+            ])
+            ->call('save')
+            ->assertHasFormErrors(['purpose' => 'max']);
+
+        $this->assertNull(Setting::read(Setting::MATCH_WEIGHTS));
+    }
+
     public function test_save_rejects_negative_weight(): void
     {
         Livewire::test(MatchWeights::class)

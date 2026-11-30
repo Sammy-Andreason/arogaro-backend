@@ -4,6 +4,7 @@ namespace Tests\Feature\Models;
 
 use App\Models\Setting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class SettingTest extends TestCase
@@ -52,5 +53,47 @@ class SettingTest extends TestCase
         Setting::forget('greeting');
 
         $this->assertSame('fallback', Setting::read('greeting', 'fallback'));
+    }
+
+    public function test_write_match_weights_saves_known_keys_as_integers(): void
+    {
+        Setting::writeMatchWeights([
+            'purpose' => '20',
+            'interests' => 30,
+            'language' => 20,
+            'dzongkhag' => 10,
+            'age' => 10,
+            'qualification' => 10,
+            'bogus' => 50,
+        ]);
+
+        $this->assertSame([
+            'purpose' => 20,
+            'interests' => 30,
+            'language' => 20,
+            'dzongkhag' => 10,
+            'age' => 10,
+            'qualification' => 10,
+        ], Setting::read(Setting::MATCH_WEIGHTS));
+    }
+
+    public function test_write_match_weights_rejects_total_other_than_100_and_stores_nothing(): void
+    {
+        try {
+            Setting::writeMatchWeights([...config('matching.weights'), 'purpose' => 50]);
+            $this->fail('Expected a ValidationException.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(
+                ['data.purpose' => ['Weights must add up to 100 (currently 120).']],
+                $exception->errors(),
+            );
+        }
+
+        $this->assertNull(Setting::read(Setting::MATCH_WEIGHTS));
+    }
+
+    public function test_total_of_sums_numeric_weights_and_ignores_blanks(): void
+    {
+        $this->assertSame(45, Setting::totalOf(['purpose' => 30, 'interests' => '15', 'language' => null, 'age' => '']));
     }
 }

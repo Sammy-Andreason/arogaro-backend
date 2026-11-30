@@ -15,6 +15,7 @@ use Filament\Schemas\Components\Form;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Str;
 use UnitEnum;
 
 /**
@@ -31,7 +32,7 @@ class MatchWeights extends Page
     protected static ?string $title = 'Match weights';
 
     /**
-     * Helper text per weight, taken from the "Rule" column of docs/mvp-matchmaking.md.
+     * Label and helper text per weight, taken from the "Rule" column of docs/mvp-matchmaking.md.
      *
      * @var array<string, array{label: string, rule: string}>
      */
@@ -45,9 +46,9 @@ class MatchWeights extends Page
     ];
 
     /**
-     * @var array<string, mixed>|null
+     * @var array<string, mixed>
      */
-    public ?array $data = [];
+    public array $data = [];
 
     public function mount(): void
     {
@@ -56,29 +57,29 @@ class MatchWeights extends Page
 
     public function form(Schema $schema): Schema
     {
+        $keys = array_keys(config('matching.weights'));
+
         return $schema
             ->statePath('data')
             ->columns(2)
             ->components([
                 ...array_map(
-                    fn (string $key, array $signal): TextInput => TextInput::make($key)
-                        ->label($signal['label'])
-                        ->helperText($signal['rule'])
+                    fn (string $key): TextInput => TextInput::make($key)
+                        ->label(self::SIGNALS[$key]['label'] ?? Str::headline($key))
+                        ->helperText(self::SIGNALS[$key]['rule'] ?? null)
                         ->required()
                         ->integer()
                         ->minValue(0)
                         ->maxValue(100)
                         ->suffix('points')
-                        ->live(debounce: 500),
-                    array_keys(self::SIGNALS),
-                    self::SIGNALS,
+                        ->live(onBlur: true),
+                    $keys,
                 ),
                 TextEntry::make('total')
                     ->label('Total')
-                    ->state(fn (Get $get): string => $this->sumOf(array_map(
-                        fn (string $key): mixed => $get($key),
-                        array_keys(self::SIGNALS),
-                    )).' / 100'),
+                    ->state(fn (Get $get): string => Setting::totalOf(
+                        array_combine($keys, array_map(fn (string $key): mixed => $get($key), $keys)),
+                    ).' / 100'),
             ]);
     }
 
@@ -101,17 +102,7 @@ class MatchWeights extends Page
 
     public function save(): void
     {
-        /** @var array<string, int> $weights */
-        $weights = array_map('intval', $this->form->getState());
-        $total = array_sum($weights);
-
-        if ($total !== 100) {
-            $this->addError('data.purpose', "Weights must add up to 100 (currently {$total}).");
-
-            return;
-        }
-
-        Setting::write(Setting::MATCH_WEIGHTS, $weights);
+        Setting::writeMatchWeights($this->form->getState());
 
         Notification::make()
             ->success()
@@ -135,18 +126,5 @@ class MatchWeights extends Page
                     $action->success();
                 }),
         ];
-    }
-
-    /**
-     * Sum the weights entered so far, treating blank or non-numeric inputs as 0.
-     *
-     * @param  array<int, mixed>  $values
-     */
-    private function sumOf(array $values): int|float
-    {
-        return array_sum(array_map(
-            fn (mixed $value): int|float => is_numeric($value) ? $value + 0 : 0,
-            $values,
-        ));
     }
 }
