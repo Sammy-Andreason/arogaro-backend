@@ -6,6 +6,7 @@ use App\Filament\Widgets\StatsOverview;
 use App\Models\Admin;
 use App\Models\Photo;
 use App\Models\Report;
+use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -23,9 +24,15 @@ class StatsOverviewTest extends TestCase
         Photo::factory()->approved()->create();
 
         Livewire::test(StatsOverview::class)
-            ->assertSee('Open reports')
-            ->assertSeeInOrder(['Open reports', '2'])
-            ->assertSee('Photos to review')
-            ->assertSeeInOrder(['Photos to review', '3']);
+            ->assertOk()
+            ->assertSee(['Open reports', 'Photos to review']);
+
+        $values = array_map(
+            fn (Stat $stat): mixed => $stat->getValue(),
+            (fn (): array => $this->getStats())->call(new StatsOverview),
+        );
+
+        $this->assertSame(2, $values[3]);
+        $this->assertSame(3, $values[4]);
     }
 }
