@@ -24,7 +24,7 @@
 
 ## Review Focus
 
-1. **Member mid-sign-up** (phone only: no name, birthday, gender or photos). Every panel list and view must render without errors. Covered in Task 5 by `test_list_renders_member_who_has_not_finished_sign_up`.
+1. **Member mid-sign-up** (phone only: no name, birthday, gender or photos). Every panel list and view must render without errors. Covered in Task 5 by `test_list_renders_member_who_has_not_finished_sign_up`, and for the photo queue and the reports list by tests showing the member's phone.
 2. **Status changes must stick.** Banning, suspending or reactivating from the member page or from a report must persist, and a banned member must drop out of `User::discoverable()`. Covered in Tasks 1, 5 and 7.
 3. **Weights that don't add up to 100**, or negative or non-integer values, are rejected with a visible error and nothing is saved. Covered in Task 8.
 4. **Rejecting a photo with no reason** is refused, since the member will later be told why. Covered in Task 6.
@@ -201,7 +201,7 @@ Task 1 commits this work; don't rewrite it without cause:
   - `suspendMember`: suspends the reported member, then `resolve(..., Actioned)`.
   - `banMember`: bans the reported member, then `resolve(..., Actioned)`.
 
-  Each runs in a `DB::transaction`, resolving the report **first** (so a lost race changes nothing), then changing member status. They are **header actions on the View page**. A `LogicException` from `resolve()` is caught and shown as a danger notification ("This report was already resolved"), not a 500.
+  Each runs in a `DB::transaction`, resolving the report **first** (so a lost race changes nothing), then changing member status. They are **header actions on the View page**. A `LogicException` from `resolve()` is caught and shown as a danger notification ("This report was already resolved"), not a 500. Action visibility is locked to whether the report was open when the page loaded (`$wasOpenWhenShown`), so a click from a stale tab still runs and gets that danger notification instead of being dropped.
 
 - [ ] **Step 1: Write failing tests:**
   - `test_list_shows_open_reports_by_default`
@@ -221,7 +221,7 @@ Task 1 commits this work; don't rewrite it without cause:
 
 **Interfaces:**
 - Consumes: `Setting::matchWeights()`, `Setting::write()`, `Setting::forget()`, `Setting::MATCH_WEIGHTS`.
-- Produces: a page under the navigation group "Matching". Its form has six required integer `TextInput`s, each `minValue(0)` and `maxValue(100)`, keyed `purpose`, `interests`, `language`, `dzongkhag`, `age` and `qualification`, with helper text taken from the spec's "Rule" column. A live "Total" `TextEntry` with `->state(...)` shows the sum (`Placeholder` is deprecated in Filament 5). `make:filament-page` generates a Blade view; keep it minimal. `save()` validates, and if the sum is not 100 it adds the error `"Weights must add up to 100 (currently {n})."` on `data.purpose` and returns without saving. Otherwise it writes `Setting::MATCH_WEIGHTS` and notifies "Match weights saved". A header action `resetToDefaults` (with confirmation) calls `forget()` and refills the form.
+- Produces: a page under the navigation group "Matching". Its form has six required integer `TextInput`s, each `minValue(0)` and `maxValue(100)`, keyed `purpose`, `interests`, `language`, `dzongkhag`, `age` and `qualification`, with helper text taken from the spec's "Rule" column. A live "Total" `TextEntry` with `->state(...)` shows the sum (`Placeholder` is deprecated in Filament 5). `make:filament-page` generates a Blade view; keep it minimal. `save()` validates the form, then calls `Setting::writeMatchWeights()`, which holds the per-weight rule (whole number, 0 to 100) and the sum rule (`"Weights must add up to 100 (currently {n})."`) and throws with plain keys; the page maps the sum error onto `data.purpose`. Nothing is saved on error. Otherwise it writes `Setting::MATCH_WEIGHTS` and notifies "Match weights saved". A header action `resetToDefaults` (with confirmation) calls `forget()` and refills the form.
 
 - [ ] **Step 1: Write failing tests:**
   - `test_form_is_filled_with_current_weights`
