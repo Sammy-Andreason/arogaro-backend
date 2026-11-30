@@ -4,6 +4,7 @@ namespace Tests\Feature\Filament\Resources;
 
 use App\Enums\PhotoStatus;
 use App\Filament\Resources\Photos\Pages\ListPhotos;
+use App\Filament\Resources\Photos\PhotoResource;
 use App\Models\Admin;
 use App\Models\Photo;
 use App\Models\User;
@@ -102,5 +103,25 @@ class PhotoResourceTest extends TestCase
 
         $this->assertSame($earlier->id, $alreadyApproved->refresh()->reviewed_by);
         $this->assertSame($this->admin->id, $pending->refresh()->reviewed_by);
+    }
+
+    public function test_queue_shows_phone_for_member_who_has_not_finished_sign_up(): void
+    {
+        $unfinished = User::factory()->unfinished()->create(['phone' => '+97517444444']);
+        $photo = Photo::factory()->for($unfinished)->create();
+
+        Livewire::test(ListPhotos::class)
+            ->assertOk()
+            ->assertCanSeeTableRecords([$photo])
+            ->assertTableColumnStateSet('user.name', '+97517444444', $photo)
+            ->assertSee('+97517444444');
+    }
+
+    public function test_queue_page_is_titled_photo_review(): void
+    {
+        $page = Livewire::test(ListPhotos::class)->assertOk();
+
+        $this->assertSame('Photo review', $page->instance()->getTitle());
+        $this->assertSame('Photo review', PhotoResource::getBreadcrumb());
     }
 }

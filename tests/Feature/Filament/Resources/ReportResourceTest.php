@@ -146,4 +146,15 @@ class ReportResourceTest extends TestCase
         $this->assertSame('Handled in another tab', $report->resolution_note);
         $this->assertSame(AccountStatus::Active, $report->reported->status);
     }
+
+    public function test_list_shows_phone_for_member_who_has_not_finished_sign_up(): void
+    {
+        $unfinished = User::factory()->unfinished()->create(['phone' => '+97517555555']);
+        $report = Report::factory()->create(['reported_id' => $unfinished->id]);
+
+        Livewire::test(ListReports::class)
+            ->assertOk()
+            ->assertCanSeeTableRecords([$report])
+            ->assertSee('+97517555555');
+    }
 }

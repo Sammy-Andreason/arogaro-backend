@@ -3,6 +3,7 @@
 namespace Tests\Feature\Filament\Resources;
 
 use App\Enums\AccountStatus;
+use App\Enums\PhotoStatus;
 use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Filament\Resources\Users\Pages\ViewUser;
 use App\Filament\Resources\Users\RelationManagers\PhotosRelationManager;
@@ -12,6 +13,7 @@ use App\Models\Admin;
 use App\Models\Photo;
 use App\Models\Report;
 use App\Models\User;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -214,5 +216,59 @@ class UserResourceTest extends TestCase
         Livewire::test(PhotosRelationManager::class, ['ownerRecord' => $member, 'pageClass' => ViewUser::class])
             ->assertCanSeeTableRecords($photos)
             ->assertTableColumnHidden('user.name');
+    }
+
+    public function test_stale_status_action_warns_and_changes_nothing(): void
+    {
+        $member = User::factory()->create();
+
+        $page = Livewire::test(ViewUser::class, ['record' => $member->getRouteKey()]);
+
+        User::findOrFail($member->id)->changeStatus(AccountStatus::Suspended);
+
+        $page->callAction('suspend')
+            ->assertNotified('Member is already suspended')
+            ->assertNotNotified('Member suspended')
+            ->assertActionHidden('suspend');
+
+        $this->assertSame(AccountStatus::Suspended, $member->fresh()->status);
+    }
+
+    public function test_stale_suspend_on_member_banned_elsewhere_keeps_the_ban(): void
+    {
+        $member = User::factory()->create();
+
+        $page = Livewire::test(ViewUser::class, ['record' => $member->getRouteKey()]);
+
+        User::findOrFail($member->id)->changeStatus(AccountStatus::Banned);
+
+        $page->callAction('suspend')
+            ->assertNotified('Member is already banned')
+            ->assertNotNotified('Member suspended');
+
+        $this->assertSame(AccountStatus::Banned, $member->fresh()->status);
+    }
+
+    public function test_staff_can_approve_and_reject_from_members_photos_tab(): void
+    {
+        $member = User::factory()->create();
+        $toApprove = Photo::factory()->for($member)->create(['position' => 1]);
+        $toReject = Photo::factory()->for($member)->create(['position' => 2]);
+
+        Livewire::test(PhotosRelationManager::class, ['ownerRecord' => $member, 'pageClass' => ViewUser::class])
+            ->callAction(TestAction::make('approve')->table($toApprove))
+            ->assertNotified('Photo approved')
+            ->callAction(TestAction::make('reject')->table($toReject), data: ['rejection_reason' => 'Face not visible'])
+            ->assertHasNoFormErrors()
+            ->assertNotified('Photo rejected');
+
+        $adminId = auth('admin')->id();
+        $toApprove->refresh();
+        $toReject->refresh();
+        $this->assertSame(PhotoStatus::Approved, $toApprove->status);
+        $this->assertSame($adminId, $toApprove->reviewed_by);
+        $this->assertSame(PhotoStatus::Rejected, $toReject->status);
+        $this->assertSame('Face not visible', $toReject->rejection_reason);
+        $this->assertSame($adminId, $toReject->reviewed_by);
     }
 }

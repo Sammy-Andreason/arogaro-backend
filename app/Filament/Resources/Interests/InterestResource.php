@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Interests;
 
 use App\Filament\Resources\Interests\Pages\ManageInterests;
 use App\Models\Interest;
+use App\Models\User;
 use BackedEnum;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
@@ -15,6 +16,9 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Str;
 
 class InterestResource extends Resource
 {
@@ -48,13 +52,32 @@ class InterestResource extends Resource
             ->defaultSort('name')
             ->recordActions([
                 EditAction::make(),
-                DeleteAction::make(),
+                DeleteAction::make()
+                    ->modalDescription(fn (Interest $record): string => self::deleteDescription($record->users()->count(), isBulk: false)),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    DeleteBulkAction::make()
+                        ->modalDescription(fn (Collection $records): string => self::deleteDescription(
+                            User::query()->whereHas('interests', fn (Builder $query) => $query->whereKey($records->modelKeys()))->count(),
+                            isBulk: true,
+                        )),
                 ]),
             ]);
+    }
+
+    /**
+     * Delete confirmation text: how many members (each counted once) will have the interest taken off their profile.
+     */
+    private static function deleteDescription(int $memberCount, bool $isBulk): string
+    {
+        if ($memberCount === 0) {
+            return $isBulk ? 'No members have these interests.' : 'No members have this interest.';
+        }
+
+        $members = $memberCount.' '.Str::plural('member', $memberCount);
+
+        return $isBulk ? "{$members} will lose at least one of these interests." : "{$members} will lose this interest.";
     }
 
     public static function getPages(): array

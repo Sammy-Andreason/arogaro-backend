@@ -23,6 +23,8 @@ class PhotoResource extends Resource
 
     protected static ?string $modelLabel = 'photo';
 
+    protected static ?string $breadcrumb = 'Photo review';
+
     public static function getNavigationBadge(): ?string
     {
         $pending = Photo::pending()->count();

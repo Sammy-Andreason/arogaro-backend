@@ -6,8 +6,11 @@ use App\Enums\AccountStatus;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\User;
 use Filament\Actions\Action;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Str;
+use Livewire\Attributes\Locked;
 
 /**
  * @property User $record
@@ -15,6 +18,22 @@ use Filament\Support\Icons\Heroicon;
 class ViewUser extends ViewRecord
 {
     protected static string $resource = UserResource::class;
+
+    /**
+     * The member's status when this page last showed it. Livewire reloads the record on every request and Filament
+     * silently drops clicks on hidden actions, so keying the status actions' visibility off the fresh record would make
+     * a click from a stale tab (another staff member already changed the status) do nothing with no feedback. Keying it
+     * off this snapshot lets the click run, and the action warns instead of changing anything. Re-synced after every run.
+     */
+    #[Locked]
+    public ?AccountStatus $statusWhenShown = null;
+
+    public function mount(int|string $record): void
+    {
+        parent::mount($record);
+
+        $this->statusWhenShown = $this->record->status;
+    }
 
     protected function getHeaderActions(): array
     {
@@ -41,17 +60,19 @@ class ViewUser extends ViewRecord
                     $action->success();
                 }),
             $this->statusAction('suspend', AccountStatus::Suspended, 'Member suspended')
-                ->visible(fn (User $record): bool => $record->status === AccountStatus::Active),
+                ->visible(fn (): bool => $this->statusWhenShown === AccountStatus::Active),
             $this->statusAction('ban', AccountStatus::Banned, 'Member banned')
-                ->visible(fn (User $record): bool => $record->status !== AccountStatus::Banned),
+                ->visible(fn (): bool => $this->statusWhenShown !== AccountStatus::Banned),
             $this->statusAction('reactivate', AccountStatus::Active, 'Member reactivated')
-                ->visible(fn (User $record): bool => $record->status !== AccountStatus::Active),
+                ->icon(Heroicon::OutlinedArrowPath)
+                ->visible(fn (): bool => $this->statusWhenShown !== AccountStatus::Active),
         ];
     }
 
     /**
      * A confirmed header action that moves the member to the given account status. Icon, colour and confirmation text
-     * come from the status, so the report review actions match.
+     * come from the status, so the report review actions match. When the member already has that status, or is banned
+     * and the action would suspend them, it warns with the member's current status and changes nothing.
      */
     private function statusAction(string $name, AccountStatus $status, string $successTitle): Action
     {
@@ -62,7 +83,18 @@ class ViewUser extends ViewRecord
             ->modalDescription($status->moderationDescription())
             ->successNotificationTitle($successTitle)
             ->action(function (User $record, Action $action) use ($status): void {
-                $record->changeStatus($status);
+                $changed = $record->status !== $status && $record->changeStatus($status);
+                $this->statusWhenShown = $record->status;
+
+                if (! $changed) {
+                    Notification::make()
+                        ->warning()
+                        ->title('Member is already '.Str::lower($record->status->getLabel()))
+                        ->send();
+
+                    return;
+                }
+
                 $action->success();
             });
     }

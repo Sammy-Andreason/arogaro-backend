@@ -26,12 +26,13 @@ enum AccountStatus: string implements HasColor, HasIcon, HasLabel
     }
 
     /**
-     * Shared by the badges and the staff moderation actions that move a member into this status.
+     * Shared by the badges and the staff moderation actions that move a member into this status. The Reactivate action
+     * sets its own arrow icon, because the Active badge shows a check.
      */
     public function getIcon(): Heroicon
     {
         return match ($this) {
-            self::Active => Heroicon::OutlinedArrowPath,
+            self::Active => Heroicon::OutlinedCheckCircle,
             self::Suspended => Heroicon::OutlinedPauseCircle,
             self::Banned => Heroicon::OutlinedNoSymbol,
         };

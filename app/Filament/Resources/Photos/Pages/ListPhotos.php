@@ -8,4 +8,6 @@ use Filament\Resources\Pages\ListRecords;
 class ListPhotos extends ListRecords
 {
     protected static string $resource = PhotoResource::class;
+
+    protected static ?string $title = 'Photo review';
 }

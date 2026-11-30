@@ -36,8 +36,8 @@ class PhotosTable
                     ->imageHeight(160),
                 TextColumn::make('user.name')
                     ->label('Member')
-                    ->placeholder('Not set')
-                    ->url(fn (Photo $record): string => UserResource::getUrl('view', ['record' => $record->user]))
+                    ->state(fn (Photo $record): ?string => UserResource::memberTitle($record->user))
+                    ->url(fn (Photo $record): ?string => UserResource::memberUrl($record->user))
                     ->visible($forReviewQueue),
                 TextColumn::make('position'),
                 TextColumn::make('status')
