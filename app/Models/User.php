@@ -2,20 +2,63 @@
 
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Enums\AccountStatus;
+use App\Enums\Dzongkhag;
+use App\Enums\Gender;
+use App\Enums\Language;
+use App\Enums\Purpose;
+use App\Enums\Qualification;
+use App\Enums\ZodiacSign;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
-use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\AsEnumCollection;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['name', 'email', 'password'])]
-#[Hidden(['password', 'remember_token'])]
+/**
+ * An AroGaro member: someone who signs in to the mobile app with their phone.
+ *
+ * Staff who use the panel are {@see Admin} records, not users.
+ */
+#[Fillable([
+    'email',
+    'first_name',
+    'middle_name',
+    'last_name',
+    'birthday',
+    'gender',
+    'interested_in_men',
+    'interested_in_women',
+    'interested_in_nonbinary',
+    'home_dzongkhag',
+    'purpose',
+    'qualification',
+    'languages',
+    'bio',
+    'preferred_age_min',
+    'preferred_age_max',
+    'preferred_dzongkhags',
+])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
+
+    /**
+     * New members start active and looking in Thimphu.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'status' => 'active',
+        'preferred_dzongkhags' => '["thimphu"]',
+    ];
 
     /**
      * Get the attributes that should be cast.
@@ -25,8 +68,164 @@ class User extends Authenticatable
     protected function casts(): array
     {
         return [
-            'email_verified_at' => 'datetime',
-            'password' => 'hashed',
+            'phone_verified_at' => 'datetime',
+            'birthday' => 'date',
+            'gender' => Gender::class,
+            'interested_in_men' => 'boolean',
+            'interested_in_women' => 'boolean',
+            'interested_in_nonbinary' => 'boolean',
+            'home_dzongkhag' => Dzongkhag::class,
+            'purpose' => Purpose::class,
+            'qualification' => Qualification::class,
+            'languages' => AsEnumCollection::of(Language::class),
+            'preferred_age_min' => 'integer',
+            'preferred_age_max' => 'integer',
+            'preferred_dzongkhags' => AsEnumCollection::of(Dzongkhag::class),
+            'status' => AccountStatus::class,
+            'onboarded_at' => 'datetime',
+            'verified_at' => 'datetime',
+            'last_active_at' => 'datetime',
         ];
+    }
+
+    /**
+     * @return HasMany<Photo, $this>
+     */
+    public function photos(): HasMany
+    {
+        return $this->hasMany(Photo::class)->orderBy('position');
+    }
+
+    /**
+     * @return BelongsToMany<Interest, $this>
+     */
+    public function interests(): BelongsToMany
+    {
+        return $this->belongsToMany(Interest::class);
+    }
+
+    /**
+     * Likes and passes this user has given.
+     *
+     * @return HasMany<Swipe, $this>
+     */
+    public function swipesGiven(): HasMany
+    {
+        return $this->hasMany(Swipe::class, 'swiper_id');
+    }
+
+    /**
+     * Likes and passes other users have given this user.
+     *
+     * @return HasMany<Swipe, $this>
+     */
+    public function swipesReceived(): HasMany
+    {
+        return $this->hasMany(Swipe::class, 'target_id');
+    }
+
+    /**
+     * @return HasMany<Block, $this>
+     */
+    public function blocksGiven(): HasMany
+    {
+        return $this->hasMany(Block::class, 'blocker_id');
+    }
+
+    /**
+     * @return HasMany<Block, $this>
+     */
+    public function blocksReceived(): HasMany
+    {
+        return $this->hasMany(Block::class, 'blocked_id');
+    }
+
+    /**
+     * @return HasMany<Report, $this>
+     */
+    public function reportsFiled(): HasMany
+    {
+        return $this->hasMany(Report::class, 'reporter_id');
+    }
+
+    /**
+     * @return HasMany<Report, $this>
+     */
+    public function reportsAgainst(): HasMany
+    {
+        return $this->hasMany(Report::class, 'reported_id');
+    }
+
+    /**
+     * Members who can appear in someone's deck: active and finished sign-up.
+     */
+    #[Scope]
+    protected function discoverable(Builder $query): void
+    {
+        $query->where('status', AccountStatus::Active)->whereNotNull('onboarded_at');
+    }
+
+    /**
+     * @return Attribute<string, never>
+     */
+    protected function name(): Attribute
+    {
+        return Attribute::get(fn (): string => collect([$this->first_name, $this->middle_name, $this->last_name])
+            ->filter()
+            ->implode(' '));
+    }
+
+    /**
+     * @return Attribute<int|null, never>
+     */
+    protected function age(): Attribute
+    {
+        return Attribute::get(fn (): ?int => $this->birthday?->age);
+    }
+
+    /**
+     * @return Attribute<ZodiacSign|null, never>
+     */
+    protected function zodiacSign(): Attribute
+    {
+        return Attribute::get(fn (): ?ZodiacSign => $this->birthday ? ZodiacSign::fromBirthday($this->birthday) : null);
+    }
+
+    /**
+     * The genders this member wants to see.
+     *
+     * @return list<Gender>
+     */
+    public function interestedInGenders(): array
+    {
+        return array_values(array_filter(
+            Gender::cases(),
+            fn (Gender $gender): bool => (bool) $this->{$gender->interestColumn()},
+        ));
+    }
+
+    public function isVerified(): bool
+    {
+        return $this->verified_at !== null;
+    }
+
+    public function isOnboarded(): bool
+    {
+        return $this->onboarded_at !== null;
+    }
+
+    public function markVerified(): void
+    {
+        $this->forceFill(['verified_at' => now()])->save();
+    }
+
+    public function revokeVerification(): void
+    {
+        $this->forceFill(['verified_at' => null])->save();
+    }
+
+    public function changeStatus(AccountStatus $status): void
+    {
+        $this->forceFill(['status' => $status])->save();
     }
 }
