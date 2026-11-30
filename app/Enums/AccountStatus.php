@@ -2,19 +2,17 @@
 
 namespace App\Enums;
 
+use App\Enums\Concerns\HasHeadlineLabel;
 use Filament\Support\Contracts\HasColor;
 use Filament\Support\Contracts\HasLabel;
 
 enum AccountStatus: string implements HasColor, HasLabel
 {
+    use HasHeadlineLabel;
+
     case Active = 'active';
     case Suspended = 'suspended';
     case Banned = 'banned';
-
-    public function getLabel(): string
-    {
-        return $this->name;
-    }
 
     public function getColor(): string
     {

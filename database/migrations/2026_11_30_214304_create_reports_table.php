@@ -17,13 +17,14 @@ return new class extends Migration
             $table->foreignId('reported_id')->constrained('users')->cascadeOnDelete();
             $table->string('reason');
             $table->text('details')->nullable();
-            $table->string('status')->default('open')->index();
+            $table->string('status')->default('open');
             $table->foreignId('resolved_by')->nullable()->constrained('admins')->nullOnDelete();
             $table->timestamp('resolved_at')->nullable();
             $table->text('resolution_note')->nullable();
             $table->timestamps();
 
-            $table->index('reported_id');
+            $table->index(['reported_id', 'status']);
+            $table->index(['status', 'created_at']);
         });
     }
 

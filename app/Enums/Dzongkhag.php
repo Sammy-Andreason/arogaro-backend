@@ -2,10 +2,13 @@
 
 namespace App\Enums;
 
+use App\Enums\Concerns\HasHeadlineLabel;
 use Filament\Support\Contracts\HasLabel;
 
 enum Dzongkhag: string implements HasLabel
 {
+    use HasHeadlineLabel;
+
     case Bumthang = 'bumthang';
     case Chhukha = 'chhukha';
     case Dagana = 'dagana';
@@ -26,13 +29,4 @@ enum Dzongkhag: string implements HasLabel
     case Tsirang = 'tsirang';
     case WangduePhodrang = 'wangdue_phodrang';
     case Zhemgang = 'zhemgang';
-
-    public function getLabel(): string
-    {
-        return match ($this) {
-            self::SamdrupJongkhar => 'Samdrup Jongkhar',
-            self::WangduePhodrang => 'Wangdue Phodrang',
-            default => $this->name,
-        };
-    }
 }

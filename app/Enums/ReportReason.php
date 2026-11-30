@@ -3,6 +3,7 @@
 namespace App\Enums;
 
 use Filament\Support\Contracts\HasLabel;
+use Illuminate\Support\Str;
 
 enum ReportReason: string implements HasLabel
 {
@@ -16,10 +17,8 @@ enum ReportReason: string implements HasLabel
     public function getLabel(): string
     {
         return match ($this) {
-            self::FakeProfile => 'Fake profile',
-            self::InappropriatePhotos => 'Inappropriate photos',
             self::Scam => 'Scam or spam',
-            default => $this->name,
+            default => Str::headline($this->name),
         };
     }
 }

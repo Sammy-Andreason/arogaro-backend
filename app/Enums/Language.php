@@ -2,10 +2,13 @@
 
 namespace App\Enums;
 
+use App\Enums\Concerns\HasHeadlineLabel;
 use Filament\Support\Contracts\HasLabel;
 
 enum Language: string implements HasLabel
 {
+    use HasHeadlineLabel;
+
     case English = 'english';
     case Dzongkha = 'dzongkha';
     case Nepali = 'nepali';
@@ -15,9 +18,4 @@ enum Language: string implements HasLabel
     case Japanese = 'japanese';
     case Korean = 'korean';
     case Others = 'others';
-
-    public function getLabel(): string
-    {
-        return $this->name;
-    }
 }

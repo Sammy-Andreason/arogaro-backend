@@ -16,13 +16,14 @@ return new class extends Migration
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
             $table->string('path');
             $table->unsignedTinyInteger('position')->default(0);
-            $table->string('status')->default('pending')->index();
+            $table->string('status')->default('pending');
             $table->string('rejection_reason')->nullable();
             $table->foreignId('reviewed_by')->nullable()->constrained('admins')->nullOnDelete();
             $table->timestamp('reviewed_at')->nullable();
             $table->timestamps();
 
             $table->index(['user_id', 'position']);
+            $table->index(['status', 'created_at']);
         });
     }
 

@@ -51,13 +51,15 @@ class User extends Authenticatable
     use HasFactory, Notifiable;
 
     /**
-     * New members start active and looking in Thimphu.
+     * New members start active, looking for 18–40 year olds in Thimphu. Mirrors the migration defaults so unsaved models agree with the database.
      *
      * @var array<string, mixed>
      */
     protected $attributes = [
-        'status' => 'active',
-        'preferred_dzongkhags' => '["thimphu"]',
+        'status' => AccountStatus::Active->value,
+        'preferred_age_min' => 18,
+        'preferred_age_max' => 40,
+        'preferred_dzongkhags' => '["'.Dzongkhag::Thimphu->value.'"]',
     ];
 
     /**
@@ -170,9 +172,7 @@ class User extends Authenticatable
      */
     protected function name(): Attribute
     {
-        return Attribute::get(fn (): string => collect([$this->first_name, $this->middle_name, $this->last_name])
-            ->filter()
-            ->implode(' '));
+        return Attribute::get(fn (): string => implode(' ', array_filter([$this->first_name, $this->middle_name, $this->last_name])));
     }
 
     /**

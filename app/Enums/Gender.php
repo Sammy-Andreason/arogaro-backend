@@ -2,18 +2,16 @@
 
 namespace App\Enums;
 
+use App\Enums\Concerns\HasHeadlineLabel;
 use Filament\Support\Contracts\HasLabel;
 
 enum Gender: string implements HasLabel
 {
+    use HasHeadlineLabel;
+
     case Man = 'man';
     case Woman = 'woman';
     case Nonbinary = 'nonbinary';
-
-    public function getLabel(): string
-    {
-        return $this->name;
-    }
 
     /**
      * The column on the users table that records interest in this gender.

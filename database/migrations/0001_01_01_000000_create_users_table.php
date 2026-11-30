@@ -19,7 +19,7 @@ return new class extends Migration
             $table->string('first_name')->nullable();
             $table->string('middle_name')->nullable();
             $table->string('last_name')->nullable();
-            $table->date('birthday')->nullable()->index();
+            $table->date('birthday')->nullable();
             $table->string('gender')->nullable();
             $table->boolean('interested_in_men')->default(false);
             $table->boolean('interested_in_women')->default(false);
@@ -38,7 +38,7 @@ return new class extends Migration
             $table->timestamp('last_active_at')->nullable();
             $table->timestamps();
 
-            $table->index(['status', 'home_dzongkhag', 'gender']);
+            $table->index(['status', 'gender', 'home_dzongkhag', 'birthday']);
         });
 
         Schema::create('password_reset_tokens', function (Blueprint $table) {

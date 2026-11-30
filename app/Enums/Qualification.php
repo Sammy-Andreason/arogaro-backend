@@ -3,6 +3,7 @@
 namespace App\Enums;
 
 use Filament\Support\Contracts\HasLabel;
+use Illuminate\Support\Str;
 
 enum Qualification: string implements HasLabel
 {
@@ -17,7 +18,7 @@ enum Qualification: string implements HasLabel
         return match ($this) {
             self::Grade10 => '10 Grades',
             self::Grade12 => '12 Grades',
-            default => $this->name,
+            default => Str::headline($this->name),
         };
     }
 

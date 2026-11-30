@@ -2,19 +2,17 @@
 
 namespace App\Enums;
 
+use App\Enums\Concerns\HasHeadlineLabel;
 use Filament\Support\Contracts\HasColor;
 use Filament\Support\Contracts\HasLabel;
 
 enum PhotoStatus: string implements HasColor, HasLabel
 {
+    use HasHeadlineLabel;
+
     case Pending = 'pending';
     case Approved = 'approved';
     case Rejected = 'rejected';
-
-    public function getLabel(): string
-    {
-        return $this->name;
-    }
 
     public function getColor(): string
     {
