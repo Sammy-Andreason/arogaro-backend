@@ -6,6 +6,7 @@ use App\Enums\AccountStatus;
 use App\Enums\Dzongkhag;
 use App\Enums\Gender;
 use App\Enums\Language;
+use App\Enums\PhotoStatus;
 use App\Enums\Purpose;
 use App\Enums\Qualification;
 use App\Enums\ZodiacSign;
@@ -18,6 +19,7 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
@@ -96,6 +98,19 @@ class User extends Authenticatable
     public function photos(): HasMany
     {
         return $this->hasMany(Photo::class)->orderBy('position');
+    }
+
+    /**
+     * The approved photo with the lowest position, shown on cards and lists.
+     *
+     * @return HasOne<Photo, $this>
+     */
+    public function primaryPhoto(): HasOne
+    {
+        return $this->hasOne(Photo::class)->ofMany(
+            ['position' => 'min'],
+            fn (Builder $query) => $query->where('status', PhotoStatus::Approved),
+        );
     }
 
     /**

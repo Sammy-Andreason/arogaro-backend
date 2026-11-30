@@ -2,12 +2,103 @@
 
 namespace App\Models;
 
+use App\Enums\ReportReason;
+use App\Enums\ReportStatus;
 use Database\Factories\ReportFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use LogicException;
 
+/**
+ * A member's complaint about another member. Kept as evidence, so it outlives either account.
+ */
+#[Fillable(['reported_id', 'reason', 'details'])]
 class Report extends Model
 {
     /** @use HasFactory<ReportFactory> */
     use HasFactory;
+
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'reason' => ReportReason::class,
+            'status' => ReportStatus::class,
+            'resolved_at' => 'datetime',
+        ];
+    }
+
+    /**
+     * Null once the reporting member's account has been deleted.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function reporter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reporter_id');
+    }
+
+    /**
+     * Null once the reported member's account has been deleted.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function reported(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reported_id');
+    }
+
+    /**
+     * @return BelongsTo<Admin, $this>
+     */
+    public function resolver(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class, 'resolved_by');
+    }
+
+    #[Scope]
+    protected function open(Builder $query): void
+    {
+        $query->where('status', ReportStatus::Open);
+    }
+
+    public function isOpen(): bool
+    {
+        return $this->status === ReportStatus::Open;
+    }
+
+    /**
+     * Close the report with a single conditional update, so two staff members cannot both resolve it.
+     *
+     * @throws LogicException When the outcome is Open or the report was already resolved.
+     */
+    public function resolve(Admin $admin, ReportStatus $outcome, ?string $note = null): void
+    {
+        if ($outcome === ReportStatus::Open) {
+            throw new LogicException('A report cannot be resolved as open.');
+        }
+
+        $updated = static::whereKey($this->id)
+            ->where('status', ReportStatus::Open)
+            ->update([
+                'status' => $outcome,
+                'resolved_by' => $admin->id,
+                'resolved_at' => now(),
+                'resolution_note' => $note,
+            ]);
+
+        if ($updated === 0) {
+            throw new LogicException('Report already resolved.');
+        }
+
+        $this->refresh();
+    }
 }
