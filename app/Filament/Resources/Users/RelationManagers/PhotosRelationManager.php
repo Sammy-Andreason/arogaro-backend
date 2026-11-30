@@ -2,41 +2,19 @@
 
 namespace App\Filament\Resources\Users\RelationManagers;
 
+use App\Filament\Resources\Photos\Tables\PhotosTable;
 use Filament\Resources\RelationManagers\RelationManager;
-use Filament\Tables\Columns\ImageColumn;
-use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 
 /**
- * Read-only list of a member's photos. Reviewing them happens in the photo moderation queue.
+ * A member's photos in every status. Shares the review queue's table, so staff can approve or reject from here too.
  */
 class PhotosRelationManager extends RelationManager
 {
     protected static string $relationship = 'photos';
 
-    public function isReadOnly(): bool
-    {
-        return true;
-    }
-
     public function table(Table $table): Table
     {
-        return $table
-            ->recordTitleAttribute('path')
-            ->defaultSort('position')
-            ->columns([
-                ImageColumn::make('url')
-                    ->label('Photo'),
-                TextColumn::make('position'),
-                TextColumn::make('status')
-                    ->badge(),
-                TextColumn::make('rejection_reason')
-                    ->placeholder('—')
-                    ->wrap(),
-                TextColumn::make('reviewed_at')
-                    ->label('Reviewed')
-                    ->since()
-                    ->placeholder('Not yet'),
-            ]);
+        return PhotosTable::configure($table->recordTitleAttribute('path'), forReviewQueue: false);
     }
 }
