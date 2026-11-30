@@ -11,6 +11,8 @@ use App\Models\Report;
 use App\Models\Swipe;
 use App\Models\User;
 use App\Models\UserMatch;
+use Database\Factories\PhotoFactory;
+use Database\Factories\ReportFactory;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Collection;
 
@@ -32,10 +34,13 @@ class DemoMemberSeeder extends Seeder
             $member->interests()->attach($interestIds->random(fake()->numberBetween(2, 5)));
 
             foreach (range(0, fake()->numberBetween(0, 3)) as $position) {
+                $status = fake()->randomElement(PhotoStatus::cases());
+
                 Photo::factory()
                     ->for($member)
-                    ->state(['position' => $position, 'status' => fake()->randomElement(PhotoStatus::cases())])
-                    ->create();
+                    ->when($status === PhotoStatus::Approved, fn (PhotoFactory $photo) => $photo->approved())
+                    ->when($status === PhotoStatus::Rejected, fn (PhotoFactory $photo) => $photo->rejected())
+                    ->create(['position' => $position]);
             }
 
             return $member;
@@ -51,7 +56,7 @@ class DemoMemberSeeder extends Seeder
     /**
      * @param  Collection<int, User>  $members
      */
-    private function seedSwipesAndMatches($members): void
+    private function seedSwipesAndMatches(Collection $members): void
     {
         foreach (range(0, 4) as $pair) {
             $first = $members[$pair * 2];
@@ -74,20 +79,16 @@ class DemoMemberSeeder extends Seeder
     /**
      * @param  Collection<int, User>  $members
      */
-    private function seedBlocksAndReports($members): void
+    private function seedBlocksAndReports(Collection $members): void
     {
         foreach (range(0, 3) as $offset) {
             Block::factory()->create(['blocker_id' => $members[10 + $offset]->id, 'blocked_id' => $members[20 + $offset]->id]);
         }
 
         foreach (range(0, 5) as $offset) {
-            $report = Report::factory();
-
-            if ($offset >= 4) {
-                $report = $report->dismissed();
-            }
-
-            $report->create(['reporter_id' => $members[30 + $offset]->id, 'reported_id' => $members[40 + $offset]->id]);
+            Report::factory()
+                ->when($offset >= 4, fn (ReportFactory $report) => $report->dismissed())
+                ->create(['reporter_id' => $members[30 + $offset]->id, 'reported_id' => $members[40 + $offset]->id]);
         }
     }
 }
