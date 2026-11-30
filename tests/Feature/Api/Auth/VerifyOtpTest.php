@@ -82,11 +82,11 @@ class VerifyOtpTest extends TestCase
             ->assertJsonPath('errors.code', ['The code is invalid or has expired.']);
     }
 
-    public function test_sixth_attempt_reports_too_many_attempts(): void
+    public function test_fifth_wrong_attempt_reports_too_many_attempts(): void
     {
         $this->issueCode();
 
-        for ($attempt = 1; $attempt <= 5; $attempt++) {
+        for ($attempt = 1; $attempt <= 4; $attempt++) {
             $this->verify('000000')->assertJsonPath('errors.code', ['The code is invalid or has expired.']);
         }
 

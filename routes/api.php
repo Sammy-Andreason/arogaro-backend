@@ -16,7 +16,7 @@ Route::post('auth/otp/verify', VerifyOtpController::class)
     ->middleware('throttle:otp-verify')
     ->name('auth.otp.verify');
 
-Route::middleware(['auth:sanctum', EnsureMemberIsActive::class, RecordMemberActivity::class, 'throttle:60,1'])->group(function () {
+Route::middleware(['auth:sanctum', EnsureMemberIsActive::class, 'throttle:60,1', RecordMemberActivity::class])->group(function () {
     Route::get('me', [MeController::class, 'show'])->name('me.show');
     Route::post('auth/logout', LogoutController::class)->name('auth.logout');
 });

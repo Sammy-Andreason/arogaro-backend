@@ -38,6 +38,8 @@ Send `Authorization: Bearer <token>` on authenticated routes. v1 accepts +975 (B
 - A suspended or banned member gets 403 `{"message", "status"}` from verify and from every authenticated route.
 - `GET /me` wraps the member in `data`; verify returns it under `user`.
 - Until an SMS provider is chosen, codes are written to the log (`php artisan pail`) and the sender refuses to run in production (`OTP_SMS_DRIVER`).
+- Honour `resend_in` on the cooldown 429 and do not resend sooner: refused early resends still count toward the 5-per-hour per-phone limit.
+- The 5th wrong code already answers with the too-many-attempts message; the client should then request a new code.
 - Only the cooldown 429 on `auth/otp/request` carries `resend_in`; other 429s do not.
 - Per-IP limits need `trustProxies` configured once the deployment is known. Behind a load balancer every member would otherwise share one IP limit.
 - In production, `php artisan schedule:run` must run every minute so expired codes are pruned.

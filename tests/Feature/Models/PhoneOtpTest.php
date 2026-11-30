@@ -4,7 +4,10 @@ namespace Tests\Feature\Models;
 
 use App\Enums\OtpVerification;
 use App\Models\PhoneOtp;
+use Exception;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -57,6 +60,8 @@ class PhoneOtpTest extends TestCase
 
     public function test_code_is_still_valid_just_before_expiry(): void
     {
+        $this->freezeSecond();
+
         $code = PhoneOtp::issue(self::PHONE);
 
         $this->travel(config('otp.ttl_minutes') * 60 - 1)->seconds();
@@ -78,11 +83,41 @@ class PhoneOtpTest extends TestCase
         $code = PhoneOtp::issue(self::PHONE);
         $wrong = Str::padLeft((string) ((((int) $code) + 1) % 1000000), 6, '0');
 
-        for ($i = 0; $i < config('otp.max_attempts'); $i++) {
+        for ($i = 1; $i < config('otp.max_attempts'); $i++) {
             $this->assertSame(OtpVerification::Invalid, PhoneOtp::attempt(self::PHONE, $wrong));
         }
 
+        $this->assertSame(OtpVerification::TooManyAttempts, PhoneOtp::attempt(self::PHONE, $wrong));
+
         $this->assertSame(OtpVerification::TooManyAttempts, PhoneOtp::attempt(self::PHONE, $code));
+    }
+
+    public function test_concurrency_error_while_issuing_is_treated_as_cooldown(): void
+    {
+        // RefreshDatabase wraps the test in a transaction, which would turn the error into a DeadlockException.
+        // Production issues the code at top level, so leave the wrapper for the duration of the call.
+        DB::rollBack();
+
+        PhoneOtp::creating(function (): void {
+            throw new QueryException('testing', 'insert into phone_otps', [], new Exception('Deadlock found when trying to get lock; try restarting transaction'));
+        });
+
+        try {
+            $this->assertNull(PhoneOtp::issue(self::PHONE));
+        } finally {
+            DB::beginTransaction();
+        }
+    }
+
+    public function test_other_query_errors_while_issuing_are_rethrown(): void
+    {
+        PhoneOtp::creating(function (): void {
+            throw new QueryException('testing', 'insert into phone_otps', [], new Exception('disk I/O error'));
+        });
+
+        $this->expectException(QueryException::class);
+
+        PhoneOtp::issue(self::PHONE);
     }
 
     public function test_code_for_another_phone_is_invalid(): void

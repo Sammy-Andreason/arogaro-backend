@@ -5,6 +5,7 @@ namespace Tests\Feature\Api;
 use App\Enums\AccountStatus;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
 use Tests\TestCase;
 
 class MeTest extends TestCase
@@ -46,6 +47,18 @@ class MeTest extends TestCase
             ->assertExactJson(['message' => 'This account is suspended.', 'status' => 'suspended']);
 
         $this->assertDatabaseCount('personal_access_tokens', 0);
+    }
+
+    public function test_refusing_a_locked_out_member_is_not_reported(): void
+    {
+        Exceptions::fake();
+        $member = User::factory()->create();
+        $token = $this->tokenFor($member);
+        $member->forceFill(['status' => AccountStatus::Banned])->save();
+
+        $this->withToken($token)->getJson(route('me.show'))->assertForbidden();
+
+        Exceptions::assertNothingReported();
     }
 
     public function test_records_last_active_at_at_most_every_five_minutes(): void

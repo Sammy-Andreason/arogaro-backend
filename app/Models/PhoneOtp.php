@@ -4,13 +4,14 @@ namespace App\Models;
 
 use App\Enums\OtpVerification;
 use Database\Factories\PhoneOtpFactory;
-use Illuminate\Database\DeadlockException;
+use Illuminate\Database\DetectsConcurrencyErrors;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -23,7 +24,7 @@ use Illuminate\Support\Str;
 class PhoneOtp extends Model
 {
     /** @use HasFactory<PhoneOtpFactory> */
-    use HasFactory, MassPrunable;
+    use DetectsConcurrencyErrors, HasFactory, MassPrunable;
 
     /**
      * Get the attributes that should be cast.
@@ -46,7 +47,8 @@ class PhoneOtp extends Model
 
     /**
      * Replace the phone's code with a fresh one and return it in plain text, the only time it exists.
-     * Returns null when a concurrent request issued a code first; callers treat that as the resend cooldown.
+     * Returns null when a concurrent request issued a code first (a unique-key clash, or a deadlock or
+     * lock timeout, which at top level surface as a plain QueryException); callers treat that as the resend cooldown.
      */
     public static function issue(string $phone): ?string
     {
@@ -63,8 +65,14 @@ class PhoneOtp extends Model
                     'expires_at' => now()->addMinutes(config('otp.ttl_minutes')),
                 ]);
             });
-        } catch (UniqueConstraintViolationException|DeadlockException) {
+        } catch (UniqueConstraintViolationException) {
             return null;
+        } catch (QueryException $e) {
+            if ((new static)->causedByConcurrencyError($e)) {
+                return null;
+            }
+
+            throw $e;
         }
 
         return $code;
@@ -110,7 +118,7 @@ class PhoneOtp extends Model
         }
 
         if (! hash_equals($otp->code_hash, static::hashCode($phone, $code))) {
-            return OtpVerification::Invalid;
+            return $otp->attempts + 1 >= $maxAttempts ? OtpVerification::TooManyAttempts : OtpVerification::Invalid;
         }
 
         $consumed = static::whereKey($otp->id)
