@@ -51,4 +51,12 @@ class UserMatchTest extends TestCase
 
         $this->assertSame([$lower->id, $higher->id], [$match->fresh()->user_one_id, $match->fresh()->user_two_id]);
     }
+
+    public function test_member_ids_are_cast_to_integers(): void
+    {
+        $match = new UserMatch(['user_one_id' => '3', 'user_two_id' => '12']);
+
+        $this->assertSame(3, $match->user_one_id);
+        $this->assertSame(12, $match->user_two_id);
+    }
 }

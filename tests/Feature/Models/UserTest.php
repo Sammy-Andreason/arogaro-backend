@@ -63,4 +63,34 @@ class UserTest extends TestCase
         $this->assertSame(28, $user->age);
         $this->assertSame(ZodiacSign::Leo, $user->zodiacSign);
     }
+
+    public function test_suspending_banned_member_keeps_the_ban(): void
+    {
+        $member = User::factory()->banned()->create();
+
+        $this->assertFalse($member->changeStatus(AccountStatus::Suspended));
+
+        $this->assertSame(AccountStatus::Banned, $member->status);
+        $this->assertSame(AccountStatus::Banned, $member->fresh()->status);
+    }
+
+    public function test_stale_copy_cannot_suspend_member_banned_elsewhere(): void
+    {
+        $stale = User::factory()->create();
+        User::findOrFail($stale->id)->changeStatus(AccountStatus::Banned);
+
+        $this->assertFalse($stale->changeStatus(AccountStatus::Suspended));
+
+        $this->assertSame(AccountStatus::Banned, $stale->status);
+        $this->assertSame(AccountStatus::Banned, $stale->fresh()->status);
+    }
+
+    public function test_banned_member_can_still_be_reactivated(): void
+    {
+        $member = User::factory()->banned()->create();
+
+        $this->assertTrue($member->changeStatus(AccountStatus::Active));
+
+        $this->assertSame(AccountStatus::Active, $member->fresh()->status);
+    }
 }

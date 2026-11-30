@@ -239,8 +239,21 @@ class User extends Authenticatable
         $this->forceFill(['verified_at' => null])->save();
     }
 
-    public function changeStatus(AccountStatus $status): void
+    /**
+     * Move the member to an account status. A ban outranks a suspension, so suspending a banned member is a no-op
+     * (staff reactivate first if they really mean it). The guard runs in the database, so a stale copy of the member
+     * cannot downgrade a ban made elsewhere. The status attribute is synced with the database either way.
+     *
+     * @return bool False when the guard refused the change.
+     */
+    public function changeStatus(AccountStatus $status): bool
     {
-        $this->forceFill(['status' => $status])->save();
+        $updated = static::whereKey($this->id)
+            ->when($status === AccountStatus::Suspended, fn (Builder $query) => $query->where('status', '!=', AccountStatus::Banned))
+            ->update(['status' => $status]);
+
+        $this->forceFill(['status' => static::whereKey($this->id)->value('status')])->syncOriginalAttribute('status');
+
+        return $updated > 0;
     }
 }

@@ -22,6 +22,7 @@ return new class extends Migration
             $table->timestamp('reviewed_at')->nullable();
             $table->timestamps();
 
+            $table->index('reviewed_by');
             $table->index(['user_id', 'position']);
             $table->index(['status', 'created_at']);
         });

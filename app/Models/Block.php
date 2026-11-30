@@ -10,8 +10,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * A member hiding another member from themselves, and themselves from that member.
+ *
+ * The blocker is the acting member, so it is not mass assignable: create blocks through `$user->blocksGiven()`.
  */
-#[Fillable(['blocker_id', 'blocked_id'])]
+#[Fillable(['blocked_id'])]
 class Block extends Model
 {
     /** @use HasFactory<BlockFactory> */

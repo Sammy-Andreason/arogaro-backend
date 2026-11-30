@@ -63,22 +63,37 @@ class Setting extends Model
     /**
      * Store a staff override of the match score weights.
      *
-     * Unknown keys are dropped and missing keys fall back to the config default, so
-     * the total is checked on the weights that would actually be in force.
+     * Unknown keys are dropped and missing keys fall back to the config default, so the rules are checked on the
+     * weights that would actually be in force: each weight is a whole number from 0 to 100 (an integer string such as
+     * "20" is fine), and together they add up to 100. Errors are keyed by weight name, or `weights` for the total, so
+     * callers can map them onto their own fields.
      *
      * @param  array<string, mixed>  $weights
      *
-     * @throws ValidationException when the weights do not add up to 100.
+     * @throws ValidationException when a weight is out of range or not whole, or the weights do not add up to 100.
      */
     public static function writeMatchWeights(array $weights): void
     {
         $defaults = config('matching.weights');
-        $weights = array_map('intval', [...$defaults, ...Arr::only($weights, array_keys($defaults))]);
+        $weights = [...$defaults, ...Arr::only($weights, array_keys($defaults))];
+
+        $invalid = array_filter($weights, fn (mixed $weight): bool => filter_var($weight, FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 0, 'max_range' => 100],
+        ]) === false);
+
+        if ($invalid !== []) {
+            throw ValidationException::withMessages(array_map(
+                fn (): string => 'Each weight must be a whole number from 0 to 100.',
+                $invalid,
+            ));
+        }
+
+        $weights = array_map('intval', $weights);
         $total = static::totalOf($weights);
 
         if ($total !== 100) {
             throw ValidationException::withMessages([
-                'data.purpose' => "Weights must add up to 100 (currently {$total}).",
+                'weights' => "Weights must add up to 100 (currently {$total}).",
             ]);
         }
 

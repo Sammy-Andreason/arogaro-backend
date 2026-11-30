@@ -23,6 +23,8 @@ return new class extends Migration
             $table->text('resolution_note')->nullable();
             $table->timestamps();
 
+            $table->index('reporter_id');
+            $table->index('resolved_by');
             $table->index(['reported_id', 'status']);
             $table->index(['status', 'created_at']);
         });

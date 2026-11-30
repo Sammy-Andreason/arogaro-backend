@@ -121,4 +121,16 @@ class ReportTest extends TestCase
         $this->assertSame(ReportStatus::Dismissed, $fresh->status);
         $this->assertSame(AccountStatus::Active, $fresh->reported->status);
     }
+
+    public function test_suspend_outcome_does_not_downgrade_banned_member(): void
+    {
+        $report = Report::factory()->create();
+        $report->reported->changeStatus(AccountStatus::Banned);
+
+        $report->resolveWithMemberStatus(Admin::factory()->create(), ReportStatus::Actioned, AccountStatus::Suspended);
+
+        $fresh = $report->fresh();
+        $this->assertSame(ReportStatus::Actioned, $fresh->status);
+        $this->assertSame(AccountStatus::Banned, $fresh->reported->status);
+    }
 }

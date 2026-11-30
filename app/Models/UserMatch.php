@@ -22,6 +22,19 @@ class UserMatch extends Model
     use HasFactory;
 
     /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'user_one_id' => 'integer',
+            'user_two_id' => 'integer',
+        ];
+    }
+
+    /**
      * Keep every pair canonical (lower id first) however the row is written.
      */
     protected static function booted(): void

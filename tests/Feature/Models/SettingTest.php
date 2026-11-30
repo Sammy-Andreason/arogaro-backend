@@ -84,9 +84,40 @@ class SettingTest extends TestCase
             $this->fail('Expected a ValidationException.');
         } catch (ValidationException $exception) {
             $this->assertSame(
-                ['data.purpose' => ['Weights must add up to 100 (currently 120).']],
+                ['weights' => ['Weights must add up to 100 (currently 120).']],
                 $exception->errors(),
             );
+        }
+
+        $this->assertNull(Setting::read(Setting::MATCH_WEIGHTS));
+    }
+
+    public function test_write_match_weights_rejects_out_of_range_weights_even_when_total_is_100(): void
+    {
+        try {
+            Setting::writeMatchWeights([
+                'purpose' => 130,
+                'interests' => -30,
+                'language' => 0,
+                'dzongkhag' => 0,
+                'age' => 0,
+                'qualification' => 0,
+            ]);
+            $this->fail('Expected a ValidationException.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['purpose', 'interests'], array_keys($exception->errors()));
+        }
+
+        $this->assertNull(Setting::read(Setting::MATCH_WEIGHTS));
+    }
+
+    public function test_write_match_weights_rejects_fractional_weight_even_when_truncated_total_is_100(): void
+    {
+        try {
+            Setting::writeMatchWeights([...config('matching.weights'), 'purpose' => '12.9', 'interests' => 43]);
+            $this->fail('Expected a ValidationException.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['purpose'], array_keys($exception->errors()));
         }
 
         $this->assertNull(Setting::read(Setting::MATCH_WEIGHTS));

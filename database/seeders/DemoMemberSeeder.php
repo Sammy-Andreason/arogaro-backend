@@ -4,7 +4,6 @@ namespace Database\Seeders;
 
 use App\Enums\Dzongkhag;
 use App\Enums\PhotoStatus;
-use App\Models\Block;
 use App\Models\Interest;
 use App\Models\Photo;
 use App\Models\Report;
@@ -82,7 +81,7 @@ class DemoMemberSeeder extends Seeder
     private function seedBlocksAndReports(Collection $members): void
     {
         foreach (range(0, 3) as $offset) {
-            Block::factory()->create(['blocker_id' => $members[10 + $offset]->id, 'blocked_id' => $members[20 + $offset]->id]);
+            $members[10 + $offset]->blocksGiven()->create(['blocked_id' => $members[20 + $offset]->id]);
         }
 
         foreach (range(0, 5) as $offset) {

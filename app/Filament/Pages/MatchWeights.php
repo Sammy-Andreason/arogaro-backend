@@ -16,6 +16,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use UnitEnum;
 
 /**
@@ -100,9 +101,24 @@ class MatchWeights extends Page
             ]);
     }
 
+    /**
+     * The model keys its errors by weight name, or `weights` for the total; the total error is shown under the first field.
+     *
+     * @throws ValidationException
+     */
     public function save(): void
     {
-        Setting::writeMatchWeights($this->form->getState());
+        $weights = $this->form->getState();
+
+        try {
+            Setting::writeMatchWeights($weights);
+        } catch (ValidationException $exception) {
+            throw ValidationException::withMessages(collect($exception->errors())
+                ->mapWithKeys(fn (array $messages, string $key): array => [
+                    'data.'.($key === 'weights' ? array_key_first(config('matching.weights')) : $key) => $messages,
+                ])
+                ->all());
+        }
 
         Notification::make()
             ->success()
