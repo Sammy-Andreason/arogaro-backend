@@ -311,7 +311,7 @@ class User extends Authenticatable
      *
      * @throws ValidationException when the other member does not exist
      */
-    public function lockPairWith(int $memberId, string $field = 'member_id'): Collection
+    private function lockPairWith(int $memberId, string $field = 'member_id'): Collection
     {
         $members = static::whereKey([$this->id, $memberId])->orderBy('id')->lockForUpdate()->get();
 
