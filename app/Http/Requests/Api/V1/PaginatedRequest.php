@@ -4,7 +4,10 @@ namespace App\Http\Requests\Api\V1;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-class ListMatchesRequest extends FormRequest
+/**
+ * `page` and `per_page` for the member-facing lists (discover, matches); `per_page` is capped at `matching.max_per_page`.
+ */
+class PaginatedRequest extends FormRequest
 {
     /**
      * @return array<string, array<int, mixed>>

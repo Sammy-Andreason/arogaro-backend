@@ -63,10 +63,6 @@ Send `Authorization: Bearer <token>` on authenticated routes. v1 accepts +975 (B
 - **Swipes.** A swipe can't be undone in the MVP; the first action on a member stands.
 - **Hidden matches.** Matches with banned or suspended members, or across a block, are hidden from `GET /matches`, not deleted. They reappear if the member is reactivated or the block is removed. A repeat swipe on such a pair reports `matched: false`.
 
-### Notes for later steps
-
-- Block and report writes (step 7) must run in `DB::transaction(fn, 3)`. They take foreign-key share locks that can deadlock against the locks swipes take on both members' rows.
-
 ## Stack
 
 - Laravel 13, PHP 8.5
