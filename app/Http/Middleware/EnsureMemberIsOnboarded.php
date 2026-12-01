@@ -14,7 +14,7 @@ class EnsureMemberIsOnboarded
     public function handle(Request $request, Closure $next): Response
     {
         if (! $request->user()->isOnboarded()) {
-            return response()->json(['message' => 'Finish your profile to see matches.'], 409);
+            return response()->json(['message' => 'Finish your profile first.'], 409);
         }
 
         return $next($request);

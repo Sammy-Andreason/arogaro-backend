@@ -67,14 +67,20 @@ class SettingTest extends TestCase
             'bogus' => 50,
         ]);
 
-        $this->assertSame([
+        $expected = [
             'purpose' => 20,
             'interests' => 30,
             'language' => 20,
             'dzongkhag' => 10,
             'age' => 10,
             'qualification' => 10,
-        ], Setting::read(Setting::MATCH_WEIGHTS));
+        ];
+        $stored = Setting::read(Setting::MATCH_WEIGHTS);
+        ksort($expected);
+        ksort($stored);
+
+        // MySQL's JSON column does not keep key order, so compare key by key.
+        $this->assertSame($expected, $stored);
     }
 
     public function test_write_match_weights_rejects_total_other_than_100_and_stores_nothing(): void

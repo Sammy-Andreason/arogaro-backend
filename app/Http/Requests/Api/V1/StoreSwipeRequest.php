@@ -2,9 +2,11 @@
 
 namespace App\Http\Requests\Api\V1;
 
+use App\Enums\SwipeAction;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
-class DiscoverRequest extends FormRequest
+class StoreSwipeRequest extends FormRequest
 {
     /**
      * @return array<string, array<int, mixed>>
@@ -12,8 +14,8 @@ class DiscoverRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'page' => ['sometimes', 'integer', 'min:1'],
-            'per_page' => ['sometimes', 'integer', 'min:1', 'max:'.config('matching.max_per_page')],
+            'target_id' => ['required', 'integer'],
+            'action' => ['required', Rule::enum(SwipeAction::class)],
         ];
     }
 }
