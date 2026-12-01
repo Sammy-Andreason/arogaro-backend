@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\AsEnumCollection;
 use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -299,6 +300,29 @@ class User extends Authenticatable
 
             return $member;
         });
+    }
+
+    /**
+     * This member's deck, best match first: the `matching.candidate_pool` most recently active members who pass
+     * {@see inDeckOf()} (never-active last), each with its `match` score set. The ranking is recomputed on every call.
+     *
+     * @param  array<string, int>  $weights  points per signal, as returned by `Setting::matchWeights()`
+     * @return Collection<int, User>
+     */
+    public function rankedDeck(array $weights): Collection
+    {
+        $this->loadMissing('interests');
+
+        return static::query()->inDeckOf($this)
+            ->orderByRaw('case when last_active_at is null then 1 else 0 end')
+            ->orderByDesc('last_active_at')
+            ->orderBy('id')
+            ->limit(config('matching.candidate_pool'))
+            ->with('interests')
+            ->get()
+            ->each(fn (User $candidate) => $candidate->setAttribute('match', $this->matchScoreFor($candidate, $weights)))
+            ->sortByDesc('match')
+            ->values();
     }
 
     /**

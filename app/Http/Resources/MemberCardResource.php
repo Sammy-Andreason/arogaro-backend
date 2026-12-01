@@ -33,7 +33,7 @@ class MemberCardResource extends JsonResource
             'bio' => $this->bio,
             'verified' => $this->isVerified(),
             'interests' => InterestResource::collection($this->interests),
-            'photos' => $this->approvedPhotos->values()->map(fn (Photo $photo, int $index): array => [
+            'photos' => $this->approvedPhotos->map(fn (Photo $photo, int $index): array => [
                 'id' => $photo->id,
                 'url' => $photo->url,
                 'position' => $index + 1,

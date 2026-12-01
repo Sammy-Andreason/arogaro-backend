@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\DiscoverRequest;
 use App\Http\Resources\MemberCardResource;
 use App\Models\Setting;
-use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -25,19 +24,7 @@ class DiscoverController extends Controller
             return response()->json(['message' => 'Finish your profile to see matches.'], 409);
         }
 
-        $weights = Setting::matchWeights();
-        $viewer->load('interests:id');
-
-        $ranked = User::inDeckOf($viewer)
-            ->orderByRaw('case when last_active_at is null then 1 else 0 end')
-            ->orderByDesc('last_active_at')
-            ->orderBy('id')
-            ->limit(config('matching.candidate_pool'))
-            ->with('interests:id')
-            ->get()
-            ->each(fn (User $candidate) => $candidate->setAttribute('match', $viewer->matchScoreFor($candidate, $weights)))
-            ->sortByDesc('match')
-            ->values();
+        $ranked = $viewer->rankedDeck(Setting::matchWeights());
 
         $page = (int) $request->validated('page', 1);
         $perPage = (int) $request->validated('per_page', config('matching.per_page'));
@@ -50,7 +37,7 @@ class DiscoverController extends Controller
             ['path' => $request->url(), 'query' => $request->query()],
         );
 
-        $paginator->getCollection()->load(['approvedPhotos', 'interests']);
+        $paginator->getCollection()->load('approvedPhotos');
 
         return MemberCardResource::collection($paginator);
     }
