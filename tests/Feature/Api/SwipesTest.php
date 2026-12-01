@@ -78,12 +78,11 @@ class SwipesTest extends TestCase
 
         $viewer->block($candidate->id);
 
-        $this->swipe($viewer, ['target_id' => $candidate->id, 'action' => 'like'])
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors(['target_id' => "This member isn't available."]);
-        $this->swipe($candidate, ['target_id' => $viewer->id, 'action' => 'like'])
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors(['target_id' => "This member isn't available."]);
+        foreach ([[$viewer, $candidate], [$candidate, $viewer]] as [$swiper, $target]) {
+            $this->swipe($swiper, ['target_id' => $target->id, 'action' => 'like'])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['target_id' => "This member isn't available."]);
+        }
         $this->assertDatabaseCount('swipes', 0);
     }
 
