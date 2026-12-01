@@ -8,6 +8,7 @@ use App\Enums\Gender;
 use App\Enums\ZodiacSign;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class UserTest extends TestCase
@@ -92,5 +93,69 @@ class UserTest extends TestCase
         $this->assertTrue($member->changeStatus(AccountStatus::Active));
 
         $this->assertSame(AccountStatus::Active, $member->fresh()->status);
+    }
+
+    #[DataProvider('lockedOutStatuses')]
+    public function test_locking_a_member_out_revokes_all_api_tokens(AccountStatus $status): void
+    {
+        $member = User::factory()->create();
+        $member->createToken('one');
+        $member->createToken('two');
+
+        $member->changeStatus($status);
+
+        $this->assertSame(0, $member->tokens()->count());
+    }
+
+    /**
+     * @return array<string, array{AccountStatus}>
+     */
+    public static function lockedOutStatuses(): array
+    {
+        return [
+            'banned' => [AccountStatus::Banned],
+            'suspended' => [AccountStatus::Suspended],
+        ];
+    }
+
+    public function test_reactivating_keeps_tokens(): void
+    {
+        $member = User::factory()->create();
+        $member->createToken('one');
+
+        $member->changeStatus(AccountStatus::Active);
+
+        $this->assertSame(1, $member->tokens()->count());
+    }
+
+    public function test_refused_suspension_of_banned_member_still_revokes_tokens(): void
+    {
+        $member = User::factory()->banned()->create();
+        $member->createToken('one');
+
+        $this->assertFalse($member->changeStatus(AccountStatus::Suspended));
+        $this->assertSame(0, $member->tokens()->count());
+    }
+
+    public function test_sign_in_with_verified_phone_creates_a_verified_member(): void
+    {
+        $member = User::signInWithVerifiedPhone('+97517123456');
+
+        $this->assertTrue($member->wasRecentlyCreated);
+        $this->assertNotNull($member->fresh()->phone_verified_at);
+        $this->assertSame(AccountStatus::Active, $member->fresh()->status);
+    }
+
+    public function test_sign_in_with_verified_phone_reuses_and_stamps_an_existing_member(): void
+    {
+        $existing = User::factory()->create(['phone' => '+97517123456']);
+        $existing->forceFill(['phone_verified_at' => null])->save();
+
+        $member = User::signInWithVerifiedPhone('+97517123456');
+
+        $this->assertFalse($member->wasRecentlyCreated);
+        $this->assertTrue($member->is($existing));
+        $this->assertSame(1, User::count());
+        $this->assertNotNull($existing->fresh()->phone_verified_at);
     }
 }

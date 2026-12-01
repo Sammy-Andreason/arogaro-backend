@@ -87,6 +87,7 @@ class ReportResourceTest extends TestCase
     public function test_suspend_member_suspends_reported_member_and_actions_report(): void
     {
         $report = Report::factory()->create();
+        $report->reported->createToken('app');
 
         Livewire::test(ViewReport::class, ['record' => $report->getRouteKey()])
             ->callAction('suspendMember')
@@ -97,6 +98,7 @@ class ReportResourceTest extends TestCase
         $this->assertSame($this->admin->id, $report->resolved_by);
         $this->assertNull($report->resolution_note);
         $this->assertSame(AccountStatus::Suspended, $report->reported->status);
+        $this->assertSame(0, $report->reported->tokens()->count());
     }
 
     public function test_ban_member_bans_reported_member_and_actions_report(): void

@@ -45,8 +45,20 @@ enum AccountStatus: string implements HasColor, HasIcon, HasLabel
     {
         return match ($this) {
             self::Active => 'The member can use the app and appears in discovery again.',
-            self::Suspended => 'The member is hidden from other members until reactivated.',
+            self::Suspended => 'The member is hidden from other members and signed out of the app until reactivated.',
             self::Banned => 'The member is removed from discovery and cannot use the app.',
+        };
+    }
+
+    /**
+     * The reason a member in this status cannot sign in or use the API, or null when they can.
+     */
+    public function signInRefusal(): ?string
+    {
+        return match ($this) {
+            self::Active => null,
+            self::Suspended => 'This account is suspended.',
+            self::Banned => 'This account has been banned.',
         };
     }
 }

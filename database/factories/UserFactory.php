@@ -56,7 +56,6 @@ class UserFactory extends Factory
     public function unfinished(): static
     {
         return $this->state(fn (array $attributes): array => [
-            'phone_verified_at' => null,
             'first_name' => null,
             'last_name' => null,
             'birthday' => null,

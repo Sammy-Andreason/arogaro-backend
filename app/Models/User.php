@@ -22,6 +22,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Laravel\Sanctum\HasApiTokens;
 
 /**
  * An AroGaro member: someone who signs in to the mobile app with their phone.
@@ -50,7 +51,7 @@ use Illuminate\Notifications\Notifiable;
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable;
+    use HasApiTokens, HasFactory, Notifiable;
 
     /**
      * New members start active, looking for 18–40 year olds in Thimphu. Mirrors the migration defaults so unsaved models agree with the database.
@@ -224,6 +225,23 @@ class User extends Authenticatable
         return $this->verified_at !== null;
     }
 
+    /**
+     * Find or create the member who owns a phone that has just passed a one-time code, and mark the phone verified.
+     * Safe against two sign-ins creating the same member at once.
+     */
+    public static function signInWithVerifiedPhone(string $phone): static
+    {
+        $member = static::unguarded(
+            fn () => static::createOrFirst(['phone' => $phone], ['phone_verified_at' => now()]),
+        );
+
+        if ($member->phone_verified_at === null) {
+            $member->forceFill(['phone_verified_at' => now()])->save();
+        }
+
+        return $member;
+    }
+
     public function isOnboarded(): bool
     {
         return $this->onboarded_at !== null;
@@ -244,6 +262,9 @@ class User extends Authenticatable
      * (staff reactivate first if they really mean it). The guard runs in the database, so a stale copy of the member
      * cannot downgrade a ban made elsewhere. The status attribute is synced with the database either way.
      *
+     * Whenever the synced status is not active, all of the member's API tokens are deleted. That includes the refused
+     * path, so a banned member whose stale copy tries to suspend still loses their tokens.
+     *
      * @return bool False when the guard refused the change.
      */
     public function changeStatus(AccountStatus $status): bool
@@ -253,6 +274,10 @@ class User extends Authenticatable
             ->update(['status' => $status]);
 
         $this->forceFill(['status' => static::whereKey($this->id)->value('status')])->syncOriginalAttribute('status');
+
+        if ($this->status !== AccountStatus::Active) {
+            $this->tokens()->delete();
+        }
 
         return $updated > 0;
     }

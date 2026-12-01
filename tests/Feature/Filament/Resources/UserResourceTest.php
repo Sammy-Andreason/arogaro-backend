@@ -102,9 +102,10 @@ class UserResourceTest extends TestCase
             ->assertCanNotSeeTableRecords([$active]);
     }
 
-    public function test_ban_action_bans_member(): void
+    public function test_ban_action_bans_member_and_revokes_tokens(): void
     {
         $member = User::factory()->create();
+        $member->createToken('app');
         $this->assertTrue(User::discoverable()->whereKey($member->id)->exists());
 
         Livewire::test(ViewUser::class, ['record' => $member->getRouteKey()])
@@ -113,6 +114,7 @@ class UserResourceTest extends TestCase
 
         $this->assertSame(AccountStatus::Banned, $member->fresh()->status);
         $this->assertFalse(User::discoverable()->whereKey($member->id)->exists());
+        $this->assertSame(0, $member->tokens()->count());
     }
 
     public function test_suspend_action_suspends_member(): void
