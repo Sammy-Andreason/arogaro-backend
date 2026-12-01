@@ -290,9 +290,40 @@ class PhotosTest extends TestCase
 
         $this->assertNull($member->onboarded_at);
 
-        $this->upload($member, UploadedFile::fake()->image('me.jpg', 800, 800))->assertCreated();
+        $this->upload($member, UploadedFile::fake()->image('me.jpg', 800, 800))
+            ->assertCreated()
+            ->assertJsonPath('meta.onboarded', true);
 
         $this->assertNotNull($member->fresh()->onboarded_at);
+    }
+
+    public function test_upload_for_unfinished_member_reports_not_onboarded(): void
+    {
+        $member = User::factory()->unfinished()->create();
+
+        $this->upload($member, UploadedFile::fake()->image('me.jpg', 800, 800))
+            ->assertCreated()
+            ->assertJsonPath('meta.onboarded', false);
+    }
+
+    public function test_oversized_photo_id_is_not_found(): void
+    {
+        $member = User::factory()->create();
+
+        $this->withToken($this->tokenFor($member))
+            ->deleteJson('/api/v1/me/photos/99999999999999999999')
+            ->assertNotFound();
+    }
+
+    public function test_eleventh_upload_in_a_minute_is_throttled(): void
+    {
+        $member = User::factory()->create();
+
+        foreach (range(1, 10) as $attempt) {
+            $this->upload($member, UploadedFile::fake()->image("p{$attempt}.jpg", 400, 400))->assertStatus($attempt <= 6 ? 201 : 422);
+        }
+
+        $this->upload($member, UploadedFile::fake()->image('p11.jpg', 400, 400))->assertTooManyRequests();
     }
 
     public function test_deletes_own_photo_and_its_file(): void

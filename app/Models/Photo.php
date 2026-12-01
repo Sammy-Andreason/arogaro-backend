@@ -108,7 +108,10 @@ class Photo extends Model
         self::ensureRoomForAnotherPhoto($member);
 
         $path = "photos/{$member->id}/".Str::uuid().'.jpg';
-        Storage::disk('public')->put($path, self::normalisedJpeg($file));
+
+        if (! Storage::disk('public')->put($path, self::normalisedJpeg($file))) {
+            throw new RuntimeException('The photo could not be stored.');
+        }
 
         try {
             return DB::transaction(function () use ($member, $path): self {

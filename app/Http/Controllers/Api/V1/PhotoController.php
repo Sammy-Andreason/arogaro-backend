@@ -19,7 +19,10 @@ class PhotoController extends Controller
     {
         $photo = Photo::storeUpload($request->user(), $request->file('photo'));
 
-        return (new PhotoResource($photo))->response()->setStatusCode(201);
+        return (new PhotoResource($photo))
+            ->additional(['meta' => ['onboarded' => $request->user()->fresh()->isOnboarded()]])
+            ->response()
+            ->setStatusCode(201);
     }
 
     /**

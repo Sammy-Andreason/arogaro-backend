@@ -24,8 +24,8 @@ Route::middleware(['auth:sanctum', EnsureMemberIsActive::class, 'throttle:60,1',
     Route::put('me', [MeController::class, 'update'])->name('me.update');
     Route::get('me/preferences', [PreferencesController::class, 'show'])->name('me.preferences.show');
     Route::put('me/preferences', [PreferencesController::class, 'update'])->name('me.preferences.update');
-    Route::post('me/photos', [PhotoController::class, 'store'])->name('me.photos.store');
-    Route::delete('me/photos/{photo}', [PhotoController::class, 'destroy'])->whereNumber('photo')->name('me.photos.destroy');
+    Route::post('me/photos', [PhotoController::class, 'store'])->middleware('throttle:photo-uploads')->name('me.photos.store');
+    Route::delete('me/photos/{photo}', [PhotoController::class, 'destroy'])->where('photo', '[0-9]{1,18}')->name('me.photos.destroy');
     Route::get('interests', [InterestController::class, 'index'])->name('interests.index');
     Route::post('auth/logout', LogoutController::class)->name('auth.logout');
 });

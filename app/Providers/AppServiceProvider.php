@@ -34,6 +34,9 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(config('otp.verifies_per_phone_per_minute')),
             Limit::perMinute(config('otp.verifies_per_ip_per_minute')),
         ));
+
+        RateLimiter::for('photo-uploads', fn (Request $request): Limit => Limit::perMinute(10)
+            ->by('photo-upload:'.($request->user()?->id ?: $request->ip())));
     }
 
     /**

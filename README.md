@@ -35,8 +35,8 @@ Send `Authorization: Bearer <token>` on authenticated routes. v1 accepts +975 (B
 | GET | `/api/v1/me` | The signed-in member. |
 | PUT | `/api/v1/me` | Partial; only sent fields change. |
 | GET/PUT | `/api/v1/me/preferences` | PUT replaces all three fields. |
-| POST | `/api/v1/me/photos` | Multipart field `photo`; jpg/png/webp, 400–4096 px a side, at most 8 MB; re-encoded to JPEG without metadata. |
-| DELETE | `/api/v1/me/photos/{id}` | |
+| POST | `/api/v1/me/photos` | Multipart field `photo`; jpg/png/webp, 400–4096 px a side, at most 8 MB; re-encoded to JPEG without metadata. Returns `meta.onboarded` (whether the upload completed onboarding). Limited to 10 per minute. |
+| DELETE | `/api/v1/me/photos/{id}` | 204; 422 on `photo` when it is an onboarded member's last photo; 404 if not yours. |
 | GET | `/api/v1/interests` | |
 | POST | `/api/v1/auth/logout` | Revokes the current token only. |
 
@@ -50,7 +50,7 @@ Send `Authorization: Bearer <token>` on authenticated routes. v1 accepts +975 (B
 - In production, `php artisan schedule:run` must run every minute so expired codes are pruned.
 - **Onboarding rule.** It needs first name, birthday, gender, who they're interested in, home dzongkhag, purpose and one photo of any status. Once set, it never clears. The app must add a home-dzongkhag screen, which the design lacks.
 - **Photo URLs.** Photos are public URLs on the `public` disk, under unguessable names. Pending and rejected files stay reachable until deleted. `php artisan storage:link` is needed, and production storage is still open.
-- **Client resizing.** The client must resize photos to about 1600 px before uploading, because full-size phone photos exceed 4096 px and are refused.
+- **Client resizing.** The client must resize photos to about 1600 px before uploading, because full-size phone photos exceed 4096 px and are refused. HEIC is refused too, so the client must convert to JPEG as well as resize. Re-encoding drops colour profiles (Display-P3 photos look slightly flatter), which is acceptable for v1.
 - **Server extensions.** The server needs GD (JPEG, PNG, WebP) and `exif`.
 - **Memory.** Decoding a 4096 px upload takes about 64–80 MB, so PHP's `memory_limit` should be at least 256M.
 - **Deleting members.** Deleting a member must also delete their photo files; the database cascade does not.

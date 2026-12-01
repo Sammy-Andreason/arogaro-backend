@@ -32,7 +32,7 @@ class DemoMemberSeeder extends Seeder
 
             $member->interests()->attach($interestIds->random(fake()->numberBetween(2, 5)));
 
-            foreach (range(0, fake()->numberBetween(0, 3)) as $position) {
+            foreach (range(1, fake()->numberBetween(1, 4)) as $position) {
                 $status = fake()->randomElement(PhotoStatus::cases());
 
                 Photo::factory()

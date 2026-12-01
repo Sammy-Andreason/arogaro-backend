@@ -39,8 +39,8 @@ class UpdateProfileRequest extends FormRequest
             'qualification' => ['sometimes', 'nullable', Rule::enum(Qualification::class)],
             'languages' => ['sometimes', 'array'],
             'languages.*' => ['distinct', Rule::enum(Language::class)],
-            'interests' => ['sometimes', 'array', 'max:'.config('profile.max_interests'), 'exists:interests,id'],
-            'interests.*' => ['integer', 'distinct'],
+            'interests' => ['sometimes', 'array', 'max:'.config('profile.max_interests')],
+            'interests.*' => ['bail', 'integer', 'distinct', 'exists:interests,id'],
             'bio' => ['sometimes', 'nullable', 'string', 'max:'.config('profile.bio_max_length')],
         ];
     }

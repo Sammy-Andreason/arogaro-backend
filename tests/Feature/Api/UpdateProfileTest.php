@@ -11,6 +11,7 @@ use App\Models\Interest;
 use App\Models\Photo;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -167,11 +168,28 @@ class UpdateProfileTest extends TestCase
             'duplicate interested_in' => [['interested_in' => ['man', 'man']], 'interested_in.0'],
             'unknown dzongkhag' => [['home_dzongkhag' => 'delhi'], 'home_dzongkhag'],
             'unknown language' => [['languages' => ['klingon']], 'languages.0'],
-            'unknown interest' => [['interests' => [999999]], 'interests'],
+            'unknown interest' => [['interests' => [999999]], 'interests.0'],
+            'non-numeric interest' => [['interests' => ['abc']], 'interests.0'],
             'too many interests' => [['interests' => range(1, 11)], 'interests'],
             'long bio' => [['bio' => str_repeat('a', 501)], 'bio'],
             'blank first name' => [['first_name' => ''], 'first_name'],
         ];
+    }
+
+    public function test_non_numeric_interest_id_never_reaches_the_database(): void
+    {
+        $member = User::factory()->create();
+        $queries = [];
+        DB::listen(function ($query) use (&$queries): void {
+            $queries[] = $query->sql;
+        });
+
+        $this->withToken($this->tokenFor($member))
+            ->putJson(route('me.update'), ['interests' => ['abc']])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('interests.0');
+
+        $this->assertEmpty(array_filter($queries, fn (string $sql): bool => str_contains($sql, 'from "interests"') || str_contains($sql, 'from `interests`')));
     }
 
     public function test_required_fields_cannot_be_cleared(): void
