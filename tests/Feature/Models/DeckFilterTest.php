@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\Models;
 
+use App\Enums\AccountStatus;
 use App\Enums\Dzongkhag;
 use App\Enums\Gender;
+use App\Enums\PhotoStatus;
 use App\Models\Block;
 use App\Models\Photo;
 use App\Models\Swipe;
@@ -100,11 +102,11 @@ class DeckFilterTest extends TestCase
             'passed already' => tap($this->candidate(), fn (User $candidate) => Swipe::factory()->pass()->create(['swiper_id' => $viewer->id, 'target_id' => $candidate->id])),
             'viewer blocked candidate' => tap($this->candidate(), fn (User $candidate) => Block::factory()->create(['blocker_id' => $viewer->id, 'blocked_id' => $candidate->id])),
             'candidate blocked viewer' => tap($this->candidate(), fn (User $candidate) => Block::factory()->create(['blocker_id' => $candidate->id, 'blocked_id' => $viewer->id])),
-            'banned' => tap($this->candidate(), fn (User $candidate) => $candidate->forceFill(['status' => 'banned'])->save()),
-            'suspended' => tap($this->candidate(), fn (User $candidate) => $candidate->forceFill(['status' => 'suspended'])->save()),
+            'banned' => tap($this->candidate(), fn (User $candidate) => $candidate->forceFill(['status' => AccountStatus::Banned])->save()),
+            'suspended' => tap($this->candidate(), fn (User $candidate) => $candidate->forceFill(['status' => AccountStatus::Suspended])->save()),
             'unfinished' => tap($this->candidate(), fn (User $candidate) => $candidate->forceFill(['onboarded_at' => null])->save()),
-            'only pending photo' => tap($this->candidate(), fn (User $candidate) => $candidate->photos()->update(['status' => 'pending'])),
-            'only rejected photo' => tap($this->candidate(), fn (User $candidate) => $candidate->photos()->update(['status' => 'rejected'])),
+            'only pending photo' => tap($this->candidate(), fn (User $candidate) => $candidate->photos()->update(['status' => PhotoStatus::Pending])),
+            'only rejected photo' => tap($this->candidate(), fn (User $candidate) => $candidate->photos()->update(['status' => PhotoStatus::Rejected])),
             'no photo' => tap($this->candidate(), fn (User $candidate) => $candidate->photos()->delete()),
         };
 

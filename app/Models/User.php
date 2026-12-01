@@ -207,7 +207,7 @@ class User extends Authenticatable
 
         $query->discoverable()
             ->whereKeyNot($viewer->id)
-            ->whereHas('photos', fn (Builder $photos) => $photos->where('status', PhotoStatus::Approved))
+            ->whereHas('approvedPhotos')
             ->whereIn('gender', array_map(fn (Gender $gender): string => $gender->value, $viewer->interestedInGenders()))
             ->where($viewerGenderColumn, true)
             ->where('birthday', '<=', today()->subYearsNoOverflow($viewer->preferred_age_min))
