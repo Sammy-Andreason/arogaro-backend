@@ -40,6 +40,7 @@ Send `Authorization: Bearer <token>` on authenticated routes. v1 accepts +975 (B
 | GET | `/api/v1/interests` | |
 | GET | `/api/v1/discover` | `page`, `per_page` (default 20, max 50). Ranked public cards with a `match` score; 409 "Finish your profile first." until the profile is complete (checked before validation, so an unfinished member gets 409 even with a bad `per_page`). `meta.total` counts only the ranked pool (at most 500 of the most recently active matches), so do not show it as the total number of members. |
 | POST | `/api/v1/swipes` | `target_id`, `action` (`like` or `pass`). The first swipe on a member is final: 201 with `matched` and, when the other member had liked back, the `match` with their card; a repeat returns 200 with the stored action and ignores the new one. 422 on `target_id` when the member is not in your deck. 409 until the profile is complete. |
+| GET | `/api/v1/matches` | `page`, `per_page` (default 20, max 50). The signed-in member's matches, newest first, as `{id, matched_at, member}` with the other member's public card. Open to members who haven't finished their profile (they just have none). |
 | POST | `/api/v1/auth/logout` | Revokes the current token only. |
 
 - A suspended or banned member gets 403 `{"message", "status"}` from verify and from every authenticated route.
@@ -59,6 +60,12 @@ Send `Authorization: Bearer <token>` on authenticated routes. v1 accepts +975 (B
 - **Owner-only resources.** `UserResource` and `PhotoResource` are for the owner only.
 - **Deck ranking.** The ranking is recomputed on every request over the 500 most recently active candidates, so the app should re-request page 1 after swiping through a page rather than asking for page 2.
 - **Deck cards.** Cards show only approved photos and the first name.
+- **Swipes.** A swipe can't be undone in the MVP; the first action on a member stands.
+- **Hidden matches.** Matches with banned or suspended members, or across a block, are hidden from `GET /matches`, not deleted. They reappear if the member is reactivated or the block is removed. A repeat swipe on such a pair reports `matched: false`.
+
+### Notes for later steps
+
+- Block and report writes (step 7) must run in `DB::transaction(fn, 3)`. They take foreign-key share locks that can deadlock against the locks swipes take on both members' rows.
 
 ## Stack
 
