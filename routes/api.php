@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\Auth\LogoutController;
 use App\Http\Controllers\Api\V1\Auth\RequestOtpController;
 use App\Http\Controllers\Api\V1\Auth\VerifyOtpController;
+use App\Http\Controllers\Api\V1\InterestController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Middleware\EnsureMemberIsActive;
 use App\Http\Middleware\RecordMemberActivity;
@@ -18,5 +19,6 @@ Route::post('auth/otp/verify', VerifyOtpController::class)
 
 Route::middleware(['auth:sanctum', EnsureMemberIsActive::class, 'throttle:60,1', RecordMemberActivity::class])->group(function () {
     Route::get('me', [MeController::class, 'show'])->name('me.show');
+    Route::get('interests', [InterestController::class, 'index'])->name('interests.index');
     Route::post('auth/logout', LogoutController::class)->name('auth.logout');
 });

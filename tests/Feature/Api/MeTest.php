@@ -3,6 +3,8 @@
 namespace Tests\Feature\Api;
 
 use App\Enums\AccountStatus;
+use App\Models\Interest;
+use App\Models\Photo;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Exceptions;
@@ -34,6 +36,53 @@ class MeTest extends TestCase
             ->assertJsonPath('data.status', 'active')
             ->assertJsonPath('data.onboarded', $member->isOnboarded())
             ->assertJsonPath('data.verified', $member->isVerified());
+    }
+
+    public function test_returns_full_profile(): void
+    {
+        $member = User::factory()->create();
+        $member->interests()->attach(Interest::factory()->count(2)->create());
+        Photo::factory()->for($member)->approved()->create(['position' => 2]);
+        $rejected = Photo::factory()->for($member)->rejected()->create(['position' => 1]);
+        $approved = $member->photos()->where('position', 2)->first();
+
+        $this->withToken($this->tokenFor($member))->getJson(route('me.show'))
+            ->assertOk()
+            ->assertJsonPath('data.birthday', $member->birthday->toDateString())
+            ->assertJsonPath('data.age', $member->age)
+            ->assertJsonPath('data.zodiac_sign', $member->zodiacSign->value)
+            ->assertJsonPath('data.gender', $member->gender->value)
+            ->assertJsonPath('data.interested_in', array_map(fn ($gender) => $gender->value, $member->interestedInGenders()))
+            ->assertJsonPath('data.home_dzongkhag', $member->home_dzongkhag->value)
+            ->assertJsonPath('data.purpose', $member->purpose->value)
+            ->assertJsonPath('data.qualification', $member->qualification->value)
+            ->assertJsonPath('data.languages', $member->languages->map->value->values()->all())
+            ->assertJsonPath('data.bio', $member->bio)
+            ->assertJsonCount(2, 'data.interests')
+            ->assertJsonStructure(['data' => ['interests' => [['id', 'name']]]])
+            ->assertJsonCount(2, 'data.photos')
+            ->assertJsonPath('data.photos.0.id', $rejected->id)
+            ->assertJsonPath('data.photos.0.position', 1)
+            ->assertJsonPath('data.photos.0.status', 'rejected')
+            ->assertJsonPath('data.photos.0.rejection_reason', $rejected->rejection_reason)
+            ->assertJsonPath('data.photos.1.url', $approved->url);
+    }
+
+    public function test_returns_unfinished_member_without_errors(): void
+    {
+        $member = User::factory()->unfinished()->create();
+
+        $this->withToken($this->tokenFor($member))->getJson(route('me.show'))
+            ->assertOk()
+            ->assertJsonPath('data.gender', null)
+            ->assertJsonPath('data.birthday', null)
+            ->assertJsonPath('data.age', null)
+            ->assertJsonPath('data.zodiac_sign', null)
+            ->assertJsonPath('data.languages', [])
+            ->assertJsonPath('data.interested_in', [])
+            ->assertJsonPath('data.interests', [])
+            ->assertJsonPath('data.photos', [])
+            ->assertJsonPath('data.onboarded', false);
     }
 
     public function test_token_of_suspended_member_is_refused_and_revoked(): void

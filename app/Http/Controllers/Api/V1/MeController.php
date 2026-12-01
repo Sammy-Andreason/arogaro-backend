@@ -13,6 +13,6 @@ class MeController extends Controller
      */
     public function show(Request $request): UserResource
     {
-        return new UserResource($request->user());
+        return new UserResource($request->user()->load(['photos', 'interests']));
     }
 }
