@@ -252,12 +252,7 @@ class User extends Authenticatable
         $this->ensureInDeck($targetId);
 
         return DB::transaction(function () use ($targetId, $action): array {
-            $members = static::whereKey([$this->id, $targetId])->orderBy('id')->lockForUpdate()->get();
-
-            if ($members->count() < 2) {
-                throw $this->unavailableTarget();
-            }
-
+            $members = $this->lockPairWith($targetId, 'target_id');
             $target = $members->find($targetId);
             $existing = $this->swipesGiven()->where('target_id', $targetId)->first();
 
@@ -288,6 +283,46 @@ class User extends Authenticatable
     }
 
     /**
+     * Hide a member from this member, and this member from them: both disappear from each other's deck and matches
+     * (see {@see inDeckOf()} and {@see UserMatch::visibleTo()}); nothing is deleted. Blocking again returns the stored
+     * block. Any existing member can be blocked, whatever their status or visibility.
+     *
+     * @throws ValidationException when the member is this member or does not exist
+     */
+    public function block(int $memberId): Block
+    {
+        if ($memberId === $this->id) {
+            throw ValidationException::withMessages(['member_id' => "You can't block yourself."]);
+        }
+
+        return DB::transaction(function () use ($memberId): Block {
+            $this->lockPairWith($memberId);
+
+            return $this->blocksGiven()->firstOrCreate(['blocked_id' => $memberId]);
+        }, 3);
+    }
+
+    /**
+     * Lock this member's row and another member's row, in id order (the same order for every writer, so pairs
+     * serialise without deadlocking). Must be called inside a transaction; SQLite ignores the lock.
+     *
+     * @param  string  $field  the request field a missing member is reported on
+     * @return Collection<int, User>
+     *
+     * @throws ValidationException when the other member does not exist
+     */
+    public function lockPairWith(int $memberId, string $field = 'member_id'): Collection
+    {
+        $members = static::whereKey([$this->id, $memberId])->orderBy('id')->lockForUpdate()->get();
+
+        if ($members->count() < 2) {
+            throw $this->unavailableMember($field);
+        }
+
+        return $members;
+    }
+
+    /**
      * @return array{swipe: Swipe, match: ?UserMatch, created: false, target: User}
      */
     private function repeatedSwipe(Swipe $swipe, User $target): array
@@ -308,13 +343,13 @@ class User extends Authenticatable
     private function ensureInDeck(int $targetId): void
     {
         if (! static::query()->inDeckOf($this)->whereKey($targetId)->exists()) {
-            throw $this->unavailableTarget();
+            throw $this->unavailableMember('target_id');
         }
     }
 
-    private function unavailableTarget(): ValidationException
+    private function unavailableMember(string $field): ValidationException
     {
-        return ValidationException::withMessages(['target_id' => "This member isn't available."]);
+        return ValidationException::withMessages([$field => "This member isn't available."]);
     }
 
     /**

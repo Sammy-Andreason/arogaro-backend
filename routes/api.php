@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\Auth\LogoutController;
 use App\Http\Controllers\Api\V1\Auth\RequestOtpController;
 use App\Http\Controllers\Api\V1\Auth\VerifyOtpController;
+use App\Http\Controllers\Api\V1\BlockController;
 use App\Http\Controllers\Api\V1\DiscoverController;
 use App\Http\Controllers\Api\V1\InterestController;
 use App\Http\Controllers\Api\V1\MatchController;
@@ -33,6 +34,7 @@ Route::middleware(['auth:sanctum', EnsureMemberIsActive::class, 'throttle:60,1',
     Route::get('interests', [InterestController::class, 'index'])->name('interests.index');
     Route::get('discover', DiscoverController::class)->middleware(EnsureMemberIsOnboarded::class)->name('discover');
     Route::post('swipes', SwipeController::class)->middleware(EnsureMemberIsOnboarded::class)->name('swipes.store');
+    Route::post('blocks', BlockController::class)->middleware(EnsureMemberIsOnboarded::class)->name('blocks.store');
     Route::get('matches', MatchController::class)->name('matches.index');
     Route::post('auth/logout', LogoutController::class)->name('auth.logout');
 });
