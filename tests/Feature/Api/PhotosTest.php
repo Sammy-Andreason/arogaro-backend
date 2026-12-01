@@ -2,12 +2,10 @@
 
 namespace Tests\Feature\Api;
 
-use App\Enums\Dzongkhag;
-use App\Enums\Gender;
-use App\Enums\Purpose;
 use App\Models\Photo;
 use App\Models\User;
 use Closure;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -150,22 +148,48 @@ class PhotosTest extends TestCase
         $this->assertEqualsWithDelta(1067, $height, 1);
     }
 
-    public function test_upload_strips_metadata_and_applies_orientation(): void
+    /**
+     * The source is 800×600 with a red top-left corner; each case gives the stored size and where that corner lands.
+     *
+     * @return array<string, array{int, array{int, int}, array{int, int}}>
+     */
+    public static function orientations(): array
+    {
+        return [
+            '2 mirrored horizontally' => [2, [800, 600], [790, 10]],
+            '3 upside down' => [3, [800, 600], [790, 590]],
+            '4 mirrored vertically' => [4, [800, 600], [10, 590]],
+            '5 transposed' => [5, [600, 800], [10, 10]],
+            '6 rotated clockwise to view' => [6, [600, 800], [590, 10]],
+            '7 transversed' => [7, [600, 800], [590, 790]],
+            '8 rotated counter-clockwise to view' => [8, [600, 800], [10, 790]],
+        ];
+    }
+
+    /**
+     * @param  array{int, int}  $size
+     * @param  array{int, int}  $redCorner
+     */
+    #[DataProvider('orientations')]
+    public function test_upload_strips_metadata_and_applies_orientation(int $orientation, array $size, array $redCorner): void
     {
         $member = User::factory()->create();
 
-        $id = $this->upload($member, UploadedFile::fake()->createWithContent('side.jpg', $this->jpegWithOrientation(6)))
+        $id = $this->upload($member, UploadedFile::fake()->createWithContent('side.jpg', $this->jpegWithOrientation($orientation)))
             ->assertCreated()
             ->json('data.id');
 
         $bytes = $this->storedBytes(Photo::find($id));
         [$width, $height] = getimagesizefromstring($bytes);
-        $this->assertSame([600, 800], [$width, $height]);
+        $this->assertSame($size, [$width, $height]);
 
         $stored = imagecreatefromstring($bytes);
-        $pixel = imagecolorat($stored, 590, 10);
-        $this->assertGreaterThan(200, ($pixel >> 16) & 0xFF);
-        $this->assertLessThan(80, ($pixel >> 8) & 0xFF);
+        $red = imagecolorat($stored, ...$redCorner);
+        $this->assertGreaterThan(200, ($red >> 16) & 0xFF);
+        $this->assertLessThan(80, ($red >> 8) & 0xFF);
+
+        $oppositeCorner = [$width - 1 - $redCorner[0], $height - 1 - $redCorner[1]];
+        $this->assertGreaterThan(200, (imagecolorat($stored, ...$oppositeCorner) >> 8) & 0xFF);
 
         $this->assertStringNotContainsString("Exif\0\0", $bytes);
     }
@@ -175,6 +199,26 @@ class PhotosTest extends TestCase
         $member = User::factory()->create();
 
         $id = $this->upload($member, UploadedFile::fake()->createWithContent('clear.png', $this->pngBytes(500, 500, transparent: true)))
+            ->assertCreated()
+            ->json('data.id');
+
+        $pixel = imagecolorat(imagecreatefromstring($this->storedBytes(Photo::find($id))), 250, 250);
+        $this->assertGreaterThan(245, ($pixel >> 16) & 0xFF);
+        $this->assertGreaterThan(245, ($pixel >> 8) & 0xFF);
+        $this->assertGreaterThan(245, $pixel & 0xFF);
+    }
+
+    public function test_palette_png_transparency_becomes_white(): void
+    {
+        $member = User::factory()->create();
+
+        $image = imagecreate(500, 500);
+        imagecolortransparent($image, imagecolorallocate($image, 0, 255, 0));
+        ob_start();
+        imagepng($image);
+        $png = ob_get_clean();
+
+        $id = $this->upload($member, UploadedFile::fake()->createWithContent('palette.png', $png))
             ->assertCreated()
             ->json('data.id');
 
@@ -242,11 +286,7 @@ class PhotosTest extends TestCase
 
     public function test_first_photo_can_complete_onboarding(): void
     {
-        $member = User::factory()->unfinished()->gender(Gender::Woman)->interestedIn(Gender::Man)->livesIn(Dzongkhag::Paro)->create([
-            'first_name' => 'Pema',
-            'birthday' => now()->subYears(25)->toDateString(),
-            'purpose' => Purpose::HereToDate,
-        ]);
+        $member = User::factory()->readyToOnboard()->create();
 
         $this->assertNull($member->onboarded_at);
 
@@ -305,9 +345,32 @@ class PhotosTest extends TestCase
         $member = User::factory()->unfinished()->create();
         $photo = Photo::factory()->for($member)->create();
         $this->assertStringStartsWith('https://', $photo->path);
+        Storage::disk('public')->put('unrelated.txt', 'keep me');
 
         $this->remove($member, $photo->id)->assertNoContent();
 
         $this->assertModelMissing($photo);
+        $this->assertSame(['unrelated.txt'], Storage::disk('public')->allFiles());
+    }
+
+    public function test_removing_a_stale_copy_of_a_removed_photo_changes_nothing(): void
+    {
+        $member = User::factory()->create();
+        $ids = [];
+        foreach ([1, 2, 3] as $position) {
+            $ids[] = $this->upload($member, UploadedFile::fake()->image("p{$position}.jpg", 800, 800))->json('data.id');
+        }
+
+        $first = Photo::find($ids[0]);
+        $staleCopy = Photo::find($ids[0]);
+
+        $first->removeFromProfile();
+
+        try {
+            $staleCopy->removeFromProfile();
+            $this->fail('Removing an already removed photo should throw.');
+        } catch (ModelNotFoundException) {
+            $this->assertSame([$ids[1] => 1, $ids[2] => 2], $member->photos()->pluck('position', 'id')->all());
+        }
     }
 }

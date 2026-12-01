@@ -27,7 +27,7 @@ class PhotoController extends Controller
      */
     public function destroy(Request $request, int $photo): Response
     {
-        $request->user()->photos()->findOrFail($photo)->removeFromProfile($request->user());
+        $request->user()->photos()->findOrFail($photo)->removeFromProfile();
 
         return response()->noContent();
     }

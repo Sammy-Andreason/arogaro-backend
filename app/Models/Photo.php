@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -43,13 +44,14 @@ class Photo extends Model
     }
 
     /**
-     * Remove the stored file when a photo row is deleted. A database cascade (deleting the member) skips this.
+     * Remove the stored file once the photo row's deletion commits (at once outside a transaction). A database cascade
+     * (deleting the member) skips this.
      */
     protected static function booted(): void
     {
         static::deleted(function (self $photo): void {
             if (! $photo->isRemote()) {
-                Storage::disk('public')->delete($photo->path);
+                DB::afterCommit(fn (): bool => Storage::disk('public')->delete($photo->path));
             }
         });
     }
@@ -103,16 +105,16 @@ class Photo extends Model
      */
     public static function storeUpload(User $member, UploadedFile $file): self
     {
-        static::ensureRoomForAnotherPhoto($member);
+        self::ensureRoomForAnotherPhoto($member);
 
         $path = "photos/{$member->id}/".Str::uuid().'.jpg';
-        Storage::disk('public')->put($path, static::normalisedJpeg($file));
+        Storage::disk('public')->put($path, self::normalisedJpeg($file));
 
         try {
             return DB::transaction(function () use ($member, $path): self {
-                $lockedMember = User::whereKey($member->id)->lockForUpdate()->first();
+                $lockedMember = $member->lockForWrite();
 
-                static::ensureRoomForAnotherPhoto($lockedMember);
+                self::ensureRoomForAnotherPhoto($lockedMember);
 
                 $photo = (new static)->forceFill([
                     'user_id' => $lockedMember->id,
@@ -135,22 +137,25 @@ class Photo extends Model
     }
 
     /**
-     * Delete this photo and close the gap so the member's positions stay 1..n. An onboarded member must keep one photo.
+     * Delete this photo and close the gap so its owner's positions stay 1..n. An onboarded member must keep one photo.
+     * The photo is re-read under the owner's row lock, so a repeated or concurrent removal finds nothing to delete.
      *
      * @throws ValidationException When this is an onboarded member's only photo.
+     * @throws ModelNotFoundException When the photo has already been removed.
      */
-    public function removeFromProfile(User $member): void
+    public function removeFromProfile(): void
     {
-        DB::transaction(function () use ($member): void {
-            $lockedMember = User::whereKey($member->id)->lockForUpdate()->first();
+        DB::transaction(function (): void {
+            $owner = $this->user->lockForWrite();
+            $photo = $owner->photos()->lockForUpdate()->findOrFail($this->id);
 
-            if ($lockedMember->isOnboarded() && $lockedMember->photos()->whereKeyNot($this->id)->doesntExist()) {
+            if ($owner->isOnboarded() && $owner->photos()->whereKeyNot($photo->id)->doesntExist()) {
                 throw ValidationException::withMessages(['photo' => 'Add another photo before removing your last one.']);
             }
 
-            $this->delete();
+            $photo->delete();
 
-            $lockedMember->photos()->where('position', '>', $this->position)->decrement('position');
+            $owner->photos()->where('position', '>', $photo->position)->decrement('position');
         });
     }
 
@@ -177,77 +182,97 @@ class Photo extends Model
     }
 
     /**
-     * Decode the upload, shrink it to the stored size, turn it upright, flatten transparency onto white and encode it
-     * as a JPEG. Re-encoding drops all metadata, including any GPS location.
+     * Decode the upload, shrink it onto a white canvas, turn it upright and encode it as a JPEG. Re-encoding drops all
+     * metadata, including any GPS location.
      *
      * @throws ValidationException When the image cannot be decoded.
      */
     private static function normalisedJpeg(UploadedFile $file): string
     {
-        $image = @imagecreatefromstring($file->get());
+        $source = @imagecreatefromstring($file->get());
 
-        if ($image === false) {
+        if ($source === false) {
             throw ValidationException::withMessages(['photo' => 'This image could not be read.']);
         }
 
-        imagepalettetotruecolor($image);
-        $image = static::scaledToStoredSize($image);
+        $image = self::flattenedAtStoredSize($source);
+        unset($source);
 
         if ($file->getMimeType() === 'image/jpeg') {
-            $image = static::rotatedUpright($image, @exif_read_data($file->getRealPath()) ?: []);
+            $exif = @exif_read_data($file->getRealPath()) ?: [];
+            $image = self::orientedUpright($image, $exif['Orientation'] ?? null);
         }
 
-        $width = imagesx($image);
-        $height = imagesy($image);
-        $canvas = imagecreatetruecolor($width, $height);
+        return self::encodedJpeg($image);
+    }
+
+    /**
+     * Copy the image onto a white canvas no longer than the stored maximum on its longest side, in one resampling
+     * pass. Transparency (alpha or a palette's transparent colour) becomes white.
+     */
+    private static function flattenedAtStoredSize(GdImage $source): GdImage
+    {
+        imagepalettetotruecolor($source);
+
+        $width = imagesx($source);
+        $height = imagesy($source);
+        $scale = min(1, config('profile.photo_stored_max_side') / max($width, $height));
+        $targetWidth = (int) round($width * $scale);
+        $targetHeight = (int) round($height * $scale);
+
+        $canvas = imagecreatetruecolor($targetWidth, $targetHeight);
         imagefill($canvas, 0, 0, imagecolorallocate($canvas, 255, 255, 255));
-        imagecopy($canvas, $image, 0, 0, 0, 0, $width, $height);
-
-        ob_start();
-        imagejpeg($canvas, null, config('profile.photo_jpeg_quality'));
-
-        return ob_get_clean();
-    }
-
-    /**
-     * Scale down proportionally so the longest side is at most the stored maximum. Smaller images are left alone.
-     */
-    private static function scaledToStoredSize(GdImage $image): GdImage
-    {
-        $width = imagesx($image);
-        $height = imagesy($image);
-        $longestSide = max($width, $height);
-        $maxSide = config('profile.photo_stored_max_side');
-
-        if ($longestSide <= $maxSide) {
-            return $image;
+        if (! imagecopyresampled($canvas, $source, 0, 0, 0, 0, $targetWidth, $targetHeight, $width, $height)) {
+            throw new RuntimeException('The photo could not be resized.');
         }
 
-        $scale = $maxSide / $longestSide;
-
-        return imagescale($image, (int) round($width * $scale), (int) round($height * $scale))
-            ?: throw new RuntimeException('The photo could not be resized.');
+        return $canvas;
     }
 
     /**
-     * Apply the Exif orientation. GD rotates counter-clockwise, so "rotate 90° clockwise to view" (6) is -90.
-     *
-     * @param  array<string, mixed>  $exif
+     * Apply the Exif orientation (1–8), including the mirrored ones. GD rotates counter-clockwise, so "rotate 90°
+     * clockwise to view" (6) is -90; 5 (transpose) and 7 (transverse) are a rotation followed by a horizontal flip.
      */
-    private static function rotatedUpright(GdImage $image, array $exif): GdImage
+    private static function orientedUpright(GdImage $image, mixed $orientation): GdImage
     {
-        $angle = match ($exif['Orientation'] ?? null) {
-            3 => 180,
-            6 => -90,
-            8 => 90,
-            default => null,
+        [$angle, $flip] = match ($orientation) {
+            2 => [0, IMG_FLIP_HORIZONTAL],
+            3 => [180, null],
+            4 => [0, IMG_FLIP_VERTICAL],
+            5 => [-90, IMG_FLIP_HORIZONTAL],
+            6 => [-90, null],
+            7 => [90, IMG_FLIP_HORIZONTAL],
+            8 => [90, null],
+            default => [0, null],
         };
 
-        if ($angle === null) {
-            return $image;
+        if ($angle !== 0) {
+            $image = imagerotate($image, $angle, 0) ?: throw new RuntimeException('The photo could not be rotated.');
         }
 
-        return imagerotate($image, $angle, 0) ?: throw new RuntimeException('The photo could not be rotated.');
+        if ($flip !== null && ! imageflip($image, $flip)) {
+            throw new RuntimeException('The photo could not be flipped.');
+        }
+
+        return $image;
+    }
+
+    private static function encodedJpeg(GdImage $image): string
+    {
+        ob_start();
+
+        try {
+            $encoded = imagejpeg($image, null, config('profile.photo_jpeg_quality'));
+            $bytes = ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+
+        if (! $encoded || $bytes === false || $bytes === '') {
+            throw new RuntimeException('The photo could not be encoded.');
+        }
+
+        return $bytes;
     }
 
     private function recordReview(Admin $admin, PhotoStatus $status, ?string $rejectionReason = null): void

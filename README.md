@@ -52,6 +52,7 @@ Send `Authorization: Bearer <token>` on authenticated routes. v1 accepts +975 (B
 - **Photo URLs.** Photos are public URLs on the `public` disk, under unguessable names. Pending and rejected files stay reachable until deleted. `php artisan storage:link` is needed, and production storage is still open.
 - **Client resizing.** The client must resize photos to about 1600 px before uploading, because full-size phone photos exceed 4096 px and are refused.
 - **Server extensions.** The server needs GD (JPEG, PNG, WebP) and `exif`.
+- **Memory.** Decoding a 4096 px upload takes about 64–80 MB, so PHP's `memory_limit` should be at least 256M.
 - **Deleting members.** Deleting a member must also delete their photo files; the database cascade does not.
 - **Owner-only resources.** `UserResource` and `PhotoResource` are for the owner only.
 

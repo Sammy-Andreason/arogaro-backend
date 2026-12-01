@@ -5,7 +5,6 @@ namespace Tests\Feature\Models;
 use App\Enums\AccountStatus;
 use App\Enums\Dzongkhag;
 use App\Enums\Gender;
-use App\Enums\Purpose;
 use App\Enums\ZodiacSign;
 use App\Models\Photo;
 use App\Models\User;
@@ -214,11 +213,7 @@ class UserTest extends TestCase
      */
     private function memberReadyForOnboarding(): User
     {
-        $member = User::factory()->unfinished()->gender(Gender::Woman)->interestedIn(Gender::Man)->livesIn(Dzongkhag::Paro)->create([
-            'first_name' => 'Pema',
-            'birthday' => now()->subYears(25)->toDateString(),
-            'purpose' => Purpose::HereToDate,
-        ]);
+        $member = User::factory()->readyToOnboard()->create();
         Photo::factory()->for($member)->create();
 
         return $member;

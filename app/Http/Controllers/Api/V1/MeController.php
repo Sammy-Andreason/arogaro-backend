@@ -29,7 +29,7 @@ class MeController extends Controller
         $data = $request->validated();
 
         $member = DB::transaction(function () use ($request, $data): User {
-            $member = User::whereKey($request->user()->id)->lockForUpdate()->first();
+            $member = $request->user()->lockForWrite();
 
             $member->fill(Arr::except($data, ['interested_in', 'interests']));
 

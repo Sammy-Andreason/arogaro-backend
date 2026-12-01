@@ -257,6 +257,15 @@ class User extends Authenticatable
         return $member;
     }
 
+    /**
+     * A fresh copy of this member with its row locked until the surrounding transaction ends. Must be called inside a
+     * transaction; SQLite ignores the lock.
+     */
+    public function lockForWrite(): static
+    {
+        return static::whereKey($this->id)->lockForUpdate()->firstOrFail();
+    }
+
     public function isOnboarded(): bool
     {
         return $this->onboarded_at !== null;
