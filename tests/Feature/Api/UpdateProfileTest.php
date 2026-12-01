@@ -131,9 +131,6 @@ class UpdateProfileTest extends TestCase
         $this->assertSame(0, $member->interests()->count());
     }
 
-    /**
-     * @param  array<string, mixed>  $payload
-     */
     public function test_messages_are_written_for_members(): void
     {
         $member = User::factory()->create();
@@ -147,6 +144,9 @@ class UpdateProfileTest extends TestCase
             ]);
     }
 
+    /**
+     * @param  array<string, mixed>  $payload
+     */
     #[DataProvider('invalidPayloads')]
     public function test_rejects_invalid_values(array $payload, string $errorKey): void
     {

@@ -34,27 +34,12 @@ class InterestResource extends Resource
                 TextInput::make('name')
                     ->required()
                     ->maxLength(50)
-                    ->unique(ignoreRecord: true)
-                    ->rule(fn (?Interest $record): Closure => self::noCaseInsensitiveDuplicate($record)),
+                    ->rule(fn (?Interest $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($record): void {
+                        if (Interest::nameTaken((string) $value, $record?->getKey())) {
+                            $fail('This interest already exists.');
+                        }
+                    }),
             ]);
-    }
-
-    /**
-     * Refuse a name that matches another interest once case and extra spaces are ignored ("archery" vs "Archery"), on
-     * any database: SQLite and Postgres compare case-sensitively, so the plain unique rule misses these.
-     */
-    private static function noCaseInsensitiveDuplicate(?Interest $record): Closure
-    {
-        return function (string $attribute, mixed $value, Closure $fail) use ($record): void {
-            $taken = Interest::query()
-                ->whereRaw('lower(name) = ?', [Str::lower(Str::squish((string) $value))])
-                ->when($record, fn ($query) => $query->whereKeyNot($record->getKey()))
-                ->exists();
-
-            if ($taken) {
-                $fail('This interest already exists.');
-            }
-        };
     }
 
     public static function table(Table $table): Table

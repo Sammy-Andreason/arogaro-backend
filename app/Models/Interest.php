@@ -27,6 +27,18 @@ class Interest extends Model
     }
 
     /**
+     * Whether another interest already has this name once case and extra spaces are ignored ("archery" vs "Archery").
+     * Compared in SQL with lower(), since SQLite and Postgres compare strings case-sensitively.
+     */
+    public static function nameTaken(string $name, ?int $exceptId = null): bool
+    {
+        return static::query()
+            ->whereRaw('lower(name) = ?', [Str::lower(Str::squish($name))])
+            ->when($exceptId !== null, fn ($query) => $query->whereKeyNot($exceptId))
+            ->exists();
+    }
+
+    /**
      * @return BelongsToMany<User, $this>
      */
     public function users(): BelongsToMany

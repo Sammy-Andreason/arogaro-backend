@@ -57,7 +57,6 @@ class UpdateProfileRequest extends FormRequest
             'birthday.after' => 'Enter your real birthday.',
             'birthday.date_format' => 'Enter your birthday as YYYY-MM-DD.',
             'interested_in.required' => 'Choose at least one gender you\'d like to meet.',
-            'interested_in.min' => 'Choose at least one gender you\'d like to meet.',
         ];
     }
 

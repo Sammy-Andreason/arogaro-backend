@@ -72,9 +72,6 @@ class PreferencesTest extends TestCase
         ];
     }
 
-    /**
-     * @param  array<string, mixed>  $payload
-     */
     public function test_messages_are_written_for_members(): void
     {
         $member = User::factory()->create();
@@ -88,6 +85,9 @@ class PreferencesTest extends TestCase
             ]);
     }
 
+    /**
+     * @param  array<string, mixed>  $payload
+     */
     #[DataProvider('invalidPreferences')]
     public function test_rejects_invalid_preferences(array $payload, string $errorKey): void
     {

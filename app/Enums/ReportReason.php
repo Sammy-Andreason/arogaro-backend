@@ -18,7 +18,7 @@ enum ReportReason: string implements HasLabel
     {
         return match ($this) {
             self::Scam => 'Scam or spam',
-            default => Str::ucfirst(Str::lower(Str::headline($this->name))),
+            default => Str::ucfirst(Str::snake($this->name, ' ')),
         };
     }
 }

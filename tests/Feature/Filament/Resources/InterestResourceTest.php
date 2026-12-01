@@ -37,7 +37,7 @@ class InterestResourceTest extends TestCase
 
         Livewire::test(ManageInterests::class)
             ->callAction(TestAction::make('create'), data: ['name' => 'Archery'])
-            ->assertHasFormErrors(['name' => 'unique']);
+            ->assertHasFormErrors(['name']);
 
         $this->assertDatabaseCount('interests', 1);
     }

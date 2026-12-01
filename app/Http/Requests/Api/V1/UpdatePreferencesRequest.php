@@ -34,7 +34,6 @@ class UpdatePreferencesRequest extends FormRequest
             'age_min.min' => 'The youngest age you can choose is :min.',
             'age_max.gte' => 'The oldest age can\'t be lower than the youngest.',
             'dzongkhags.required' => 'Choose at least one dzongkhag.',
-            'dzongkhags.min' => 'Choose at least one dzongkhag.',
         ];
     }
 
