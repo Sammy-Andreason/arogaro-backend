@@ -24,11 +24,6 @@ class PhotosTest extends TestCase
         Storage::fake('public');
     }
 
-    private function tokenFor(User $member): string
-    {
-        return $member->createToken('test')->plainTextToken;
-    }
-
     private function upload(User $member, ?UploadedFile $file): TestResponse
     {
         $this->app['auth']->forgetGuards();
@@ -194,38 +189,40 @@ class PhotosTest extends TestCase
         $this->assertStringNotContainsString("Exif\0\0", $bytes);
     }
 
-    public function test_png_transparency_becomes_white(): void
+    #[DataProvider('transparentPngs')]
+    public function test_transparent_png_becomes_white(string $kind): void
     {
         $member = User::factory()->create();
 
-        $id = $this->upload($member, UploadedFile::fake()->createWithContent('clear.png', $this->pngBytes(500, 500, transparent: true)))
+        if ($kind === 'palette') {
+            $image = imagecreate(500, 500);
+            imagecolortransparent($image, imagecolorallocate($image, 0, 255, 0));
+            ob_start();
+            imagepng($image);
+            $png = ob_get_clean();
+        } else {
+            $png = $this->pngBytes(500, 500, transparent: true);
+        }
+
+        $id = $this->upload($member, UploadedFile::fake()->createWithContent("{$kind}.png", $png))
             ->assertCreated()
             ->json('data.id');
 
         $pixel = imagecolorat(imagecreatefromstring($this->storedBytes(Photo::find($id))), 250, 250);
-        $this->assertGreaterThan(245, ($pixel >> 16) & 0xFF);
-        $this->assertGreaterThan(245, ($pixel >> 8) & 0xFF);
-        $this->assertGreaterThan(245, $pixel & 0xFF);
+        foreach ([16, 8, 0] as $shift) {
+            $this->assertGreaterThan(245, ($pixel >> $shift) & 0xFF);
+        }
     }
 
-    public function test_palette_png_transparency_becomes_white(): void
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function transparentPngs(): array
     {
-        $member = User::factory()->create();
-
-        $image = imagecreate(500, 500);
-        imagecolortransparent($image, imagecolorallocate($image, 0, 255, 0));
-        ob_start();
-        imagepng($image);
-        $png = ob_get_clean();
-
-        $id = $this->upload($member, UploadedFile::fake()->createWithContent('palette.png', $png))
-            ->assertCreated()
-            ->json('data.id');
-
-        $pixel = imagecolorat(imagecreatefromstring($this->storedBytes(Photo::find($id))), 250, 250);
-        $this->assertGreaterThan(245, ($pixel >> 16) & 0xFF);
-        $this->assertGreaterThan(245, ($pixel >> 8) & 0xFF);
-        $this->assertGreaterThan(245, $pixel & 0xFF);
+        return [
+            'truecolor alpha' => ['truecolor'],
+            'palette with tRNS' => ['palette'],
+        ];
     }
 
     /**

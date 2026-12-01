@@ -81,9 +81,9 @@ class UserFactory extends Factory
             ->gender(Gender::Woman)
             ->interestedIn(Gender::Man)
             ->livesIn(Dzongkhag::Paro)
+            ->aged(25)
             ->state(fn (array $attributes): array => [
                 'first_name' => 'Pema',
-                'birthday' => now()->subYears(25)->toDateString(),
                 'purpose' => Purpose::HereToDate,
             ]);
     }

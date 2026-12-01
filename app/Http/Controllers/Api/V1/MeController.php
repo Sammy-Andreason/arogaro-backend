@@ -2,14 +2,10 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Enums\Gender;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\UpdateProfileRequest;
 use App\Http\Resources\UserResource;
-use App\Models\User;
 use Illuminate\Http\Request;
-use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\DB;
 
 class MeController extends Controller
 {
@@ -26,27 +22,7 @@ class MeController extends Controller
      */
     public function update(UpdateProfileRequest $request): UserResource
     {
-        $data = $request->validated();
-
-        $member = DB::transaction(function () use ($request, $data): User {
-            $member = $request->user()->lockForWrite();
-
-            $member->fill(Arr::except($data, ['interested_in', 'interests']));
-
-            if (array_key_exists('interested_in', $data)) {
-                $member->setInterestedInGenders(array_map(Gender::from(...), $data['interested_in']));
-            }
-
-            $member->save();
-
-            if (array_key_exists('interests', $data)) {
-                $member->interests()->sync($data['interests']);
-            }
-
-            $member->completeOnboardingIfReady();
-
-            return $member;
-        });
+        $member = $request->user()->updateProfile($request->validated());
 
         return new UserResource($member->load(['photos', 'interests']));
     }

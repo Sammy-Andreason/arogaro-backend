@@ -19,11 +19,6 @@ class UpdateProfileTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function tokenFor(User $member): string
-    {
-        return $member->createToken('test')->plainTextToken;
-    }
-
     /**
      * @return array<string, mixed>
      */

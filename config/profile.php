@@ -41,4 +41,7 @@ return [
     // Longest bio, in characters.
     'bio_max_length' => 500,
 
+    // Photo uploads one member may make per minute.
+    'photo_uploads_per_minute' => 10,
+
 ];

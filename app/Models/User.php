@@ -22,6 +22,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\HasApiTokens;
 
 /**
@@ -233,6 +235,35 @@ class User extends Authenticatable
         }
 
         return $this;
+    }
+
+    /**
+     * Save the profile fields that were sent (validated API input), sync interests only when they were sent, and
+     * finish onboarding if the profile is now complete. Runs on a locked fresh copy, which it returns.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function updateProfile(array $data): static
+    {
+        return DB::transaction(function () use ($data): static {
+            $member = $this->lockForWrite();
+
+            $member->fill(Arr::except($data, ['interested_in', 'interests']));
+
+            if (array_key_exists('interested_in', $data)) {
+                $member->setInterestedInGenders(array_map(Gender::from(...), $data['interested_in']));
+            }
+
+            $member->save();
+
+            if (array_key_exists('interests', $data)) {
+                $member->interests()->sync($data['interests']);
+            }
+
+            $member->completeOnboardingIfReady();
+
+            return $member;
+        });
     }
 
     public function isVerified(): bool

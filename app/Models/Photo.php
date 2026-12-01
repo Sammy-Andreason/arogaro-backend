@@ -126,9 +126,9 @@ class Photo extends Model
                     'status' => PhotoStatus::Pending,
                 ]);
                 $photo->save();
-                $photo->refresh();
 
                 $lockedMember->completeOnboardingIfReady();
+                $member->forceFill(['onboarded_at' => $lockedMember->onboarded_at])->syncOriginalAttribute('onboarded_at');
 
                 return $photo;
             });

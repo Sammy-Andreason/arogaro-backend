@@ -14,11 +14,6 @@ class MeTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function tokenFor(User $member): string
-    {
-        return $member->createToken('test')->plainTextToken;
-    }
-
     public function test_requires_token(): void
     {
         $this->getJson(route('me.show'))->assertUnauthorized();
