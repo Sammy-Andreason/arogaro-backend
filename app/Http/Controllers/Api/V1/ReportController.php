@@ -25,7 +25,7 @@ class ReportController extends Controller
             $request->boolean('block'),
         );
 
-        $blocked = $member->blocksGiven()->where('blocked_id', $report->reported_id)->exists();
+        $blocked = $member->hasBlocked($report->reported_id);
 
         return (new MemberReportResource($report, $blocked))
             ->response()

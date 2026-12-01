@@ -194,9 +194,8 @@ class ReportsTest extends TestCase
         $member = User::factory()->create();
         $others = User::factory()->count(3)->create();
 
-        foreach ($others->take(2) as $other) {
-            $this->report($member, ['member_id' => $other->id, 'reason' => 'scam'])->assertCreated();
-        }
+        $this->report($member, ['member_id' => $others->first()->id, 'reason' => 'scam'])->assertCreated();
+        $this->report($member, ['member_id' => $others->first()->id, 'reason' => 'rude'])->assertUnprocessable();
 
         $this->report($member, ['member_id' => $others->last()->id, 'reason' => 'scam'])->assertTooManyRequests();
     }

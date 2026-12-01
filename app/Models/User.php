@@ -585,6 +585,14 @@ class User extends Authenticatable
         return $this->languages?->pluck('value')->all() ?? [];
     }
 
+    /**
+     * Whether this member has blocked the given member.
+     */
+    public function hasBlocked(int $memberId): bool
+    {
+        return $this->blocksGiven()->where('blocked_id', $memberId)->exists();
+    }
+
     public function isVerified(): bool
     {
         return $this->verified_at !== null;
