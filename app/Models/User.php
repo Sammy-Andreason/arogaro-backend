@@ -247,6 +247,38 @@ class User extends Authenticatable
         return $this->onboarded_at !== null;
     }
 
+    /**
+     * Whether sign-up is complete: the required profile fields, at least one interested-in gender and at least one
+     * photo of any status. Call it on a fresh, locked copy of the member so the photo check cannot go stale.
+     */
+    public function isReadyForOnboarding(): bool
+    {
+        return $this->first_name !== null
+            && $this->birthday !== null
+            && $this->gender !== null
+            && $this->home_dzongkhag !== null
+            && $this->purpose !== null
+            && $this->interestedInGenders() !== []
+            && $this->photos()->exists();
+    }
+
+    /**
+     * Stamp the member as onboarded when sign-up is complete. The stamp is a conditional update, so two copies of the
+     * same member set it only once, and `onboarded_at` is synced with the database either way.
+     *
+     * @return bool True only when this call set `onboarded_at`.
+     */
+    public function completeOnboardingIfReady(): bool
+    {
+        $updated = $this->isOnboarded() || ! $this->isReadyForOnboarding()
+            ? 0
+            : static::whereKey($this->id)->whereNull('onboarded_at')->update(['onboarded_at' => now()]);
+
+        $this->forceFill(['onboarded_at' => static::whereKey($this->id)->value('onboarded_at')])->syncOriginalAttribute('onboarded_at');
+
+        return $updated > 0;
+    }
+
     public function markVerified(): void
     {
         $this->forceFill(['verified_at' => now()])->save();

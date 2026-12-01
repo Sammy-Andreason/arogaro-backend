@@ -19,6 +19,7 @@ Route::post('auth/otp/verify', VerifyOtpController::class)
 
 Route::middleware(['auth:sanctum', EnsureMemberIsActive::class, 'throttle:60,1', RecordMemberActivity::class])->group(function () {
     Route::get('me', [MeController::class, 'show'])->name('me.show');
+    Route::put('me', [MeController::class, 'update'])->name('me.update');
     Route::get('interests', [InterestController::class, 'index'])->name('interests.index');
     Route::post('auth/logout', LogoutController::class)->name('auth.logout');
 });
