@@ -220,6 +220,21 @@ class User extends Authenticatable
         ));
     }
 
+    /**
+     * Set the genders this member wants to see; every gender not listed is cleared. The counterpart of
+     * {@see interestedInGenders()}.
+     *
+     * @param  list<Gender>  $genders
+     */
+    public function setInterestedInGenders(array $genders): static
+    {
+        foreach (Gender::cases() as $gender) {
+            $this->{$gender->interestColumn()} = in_array($gender, $genders, true);
+        }
+
+        return $this;
+    }
+
     public function isVerified(): bool
     {
         return $this->verified_at !== null;
@@ -264,17 +279,21 @@ class User extends Authenticatable
 
     /**
      * Stamp the member as onboarded when sign-up is complete. The stamp is a conditional update, so two copies of the
-     * same member set it only once, and `onboarded_at` is synced with the database either way.
+     * same member set it only once; a copy that loses that race re-reads the stored value.
      *
      * @return bool True only when this call set `onboarded_at`.
      */
     public function completeOnboardingIfReady(): bool
     {
-        $updated = $this->isOnboarded() || ! $this->isReadyForOnboarding()
-            ? 0
-            : static::whereKey($this->id)->whereNull('onboarded_at')->update(['onboarded_at' => now()]);
+        if ($this->isOnboarded() || ! $this->isReadyForOnboarding()) {
+            return false;
+        }
 
-        $this->forceFill(['onboarded_at' => static::whereKey($this->id)->value('onboarded_at')])->syncOriginalAttribute('onboarded_at');
+        $now = now();
+        $updated = static::whereKey($this->id)->whereNull('onboarded_at')->update(['onboarded_at' => $now]);
+        $onboardedAt = $updated > 0 ? $now : static::whereKey($this->id)->value('onboarded_at');
+
+        $this->forceFill(['onboarded_at' => $onboardedAt])->syncOriginalAttribute('onboarded_at');
 
         return $updated > 0;
     }

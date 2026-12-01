@@ -34,9 +34,7 @@ class MeController extends Controller
             $member->fill(Arr::except($data, ['interested_in', 'interests']));
 
             if (array_key_exists('interested_in', $data)) {
-                foreach (Gender::cases() as $gender) {
-                    $member->{$gender->interestColumn()} = in_array($gender->value, $data['interested_in'], true);
-                }
+                $member->setInterestedInGenders(array_map(Gender::from(...), $data['interested_in']));
             }
 
             $member->save();

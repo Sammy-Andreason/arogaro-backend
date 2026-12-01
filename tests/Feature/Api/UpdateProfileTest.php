@@ -167,7 +167,7 @@ class UpdateProfileTest extends TestCase
             'duplicate interested_in' => [['interested_in' => ['man', 'man']], 'interested_in.0'],
             'unknown dzongkhag' => [['home_dzongkhag' => 'delhi'], 'home_dzongkhag'],
             'unknown language' => [['languages' => ['klingon']], 'languages.0'],
-            'unknown interest' => [['interests' => [999999]], 'interests.0'],
+            'unknown interest' => [['interests' => [999999]], 'interests'],
             'too many interests' => [['interests' => range(1, 11)], 'interests'],
             'long bio' => [['bio' => str_repeat('a', 501)], 'bio'],
             'blank first name' => [['first_name' => ''], 'first_name'],

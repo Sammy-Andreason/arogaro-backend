@@ -163,15 +163,7 @@ class UserTest extends TestCase
 
     public function test_complete_onboarding_if_ready_sets_once(): void
     {
-        $member = User::factory()->unfinished()->create([
-            'first_name' => 'Pema',
-            'birthday' => now()->subYears(25)->toDateString(),
-            'gender' => Gender::Woman,
-            'interested_in_men' => true,
-            'home_dzongkhag' => Dzongkhag::Paro,
-            'purpose' => Purpose::HereToDate,
-        ]);
-        Photo::factory()->for($member)->create();
+        $member = $this->memberReadyForOnboarding();
         $stale = User::find($member->id);
 
         $this->assertTrue($member->completeOnboardingIfReady());
@@ -188,24 +180,12 @@ class UserTest extends TestCase
     #[DataProvider('onboardingRequirements')]
     public function test_is_ready_for_onboarding_requires_each_field(string $requirement): void
     {
-        $member = User::factory()->unfinished()->create([
-            'first_name' => 'Pema',
-            'birthday' => now()->subYears(25)->toDateString(),
-            'gender' => Gender::Woman,
-            'interested_in_men' => true,
-            'home_dzongkhag' => Dzongkhag::Paro,
-            'purpose' => Purpose::HereToDate,
-        ]);
-        Photo::factory()->for($member)->create();
+        $member = $this->memberReadyForOnboarding();
 
         $this->assertTrue($member->fresh()->isReadyForOnboarding());
 
         match ($requirement) {
-            'interested_in' => $member->forceFill([
-                'interested_in_men' => false,
-                'interested_in_women' => false,
-                'interested_in_nonbinary' => false,
-            ])->save(),
+            'interested_in' => $member->setInterestedInGenders([])->save(),
             'photo' => $member->photos()->delete(),
             default => $member->forceFill([$requirement => null])->save(),
         };
@@ -227,5 +207,20 @@ class UserTest extends TestCase
             'interested_in' => ['interested_in'],
             'photo' => ['photo'],
         ];
+    }
+
+    /**
+     * An unfinished member with every onboarding requirement in place, including one pending photo.
+     */
+    private function memberReadyForOnboarding(): User
+    {
+        $member = User::factory()->unfinished()->gender(Gender::Woman)->interestedIn(Gender::Man)->livesIn(Dzongkhag::Paro)->create([
+            'first_name' => 'Pema',
+            'birthday' => now()->subYears(25)->toDateString(),
+            'purpose' => Purpose::HereToDate,
+        ]);
+        Photo::factory()->for($member)->create();
+
+        return $member;
     }
 }
