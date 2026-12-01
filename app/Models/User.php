@@ -22,6 +22,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\HasApiTokens;
 
 /**
@@ -220,6 +222,50 @@ class User extends Authenticatable
         ));
     }
 
+    /**
+     * Set the genders this member wants to see; every gender not listed is cleared. The counterpart of
+     * {@see interestedInGenders()}.
+     *
+     * @param  list<Gender>  $genders
+     */
+    public function setInterestedInGenders(array $genders): static
+    {
+        foreach (Gender::cases() as $gender) {
+            $this->{$gender->interestColumn()} = in_array($gender, $genders, true);
+        }
+
+        return $this;
+    }
+
+    /**
+     * Save the profile fields that were sent (validated API input), sync interests only when they were sent, and
+     * finish onboarding if the profile is now complete. Runs on a locked fresh copy, which it returns.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function updateProfile(array $data): static
+    {
+        return DB::transaction(function () use ($data): static {
+            $member = $this->lockForWrite();
+
+            $member->fill(Arr::except($data, ['interested_in', 'interests']));
+
+            if (array_key_exists('interested_in', $data)) {
+                $member->setInterestedInGenders(array_map(Gender::from(...), $data['interested_in']));
+            }
+
+            $member->save();
+
+            if (array_key_exists('interests', $data)) {
+                $member->interests()->sync($data['interests']);
+            }
+
+            $member->completeOnboardingIfReady();
+
+            return $member;
+        });
+    }
+
     public function isVerified(): bool
     {
         return $this->verified_at !== null;
@@ -242,9 +288,54 @@ class User extends Authenticatable
         return $member;
     }
 
+    /**
+     * A fresh copy of this member with its row locked until the surrounding transaction ends. Must be called inside a
+     * transaction; SQLite ignores the lock.
+     */
+    public function lockForWrite(): static
+    {
+        return static::whereKey($this->id)->lockForUpdate()->firstOrFail();
+    }
+
     public function isOnboarded(): bool
     {
         return $this->onboarded_at !== null;
+    }
+
+    /**
+     * Whether sign-up is complete: the required profile fields, at least one interested-in gender and at least one
+     * photo of any status. Call it on a fresh, locked copy of the member so the photo check cannot go stale.
+     */
+    public function isReadyForOnboarding(): bool
+    {
+        return $this->first_name !== null
+            && $this->birthday !== null
+            && $this->gender !== null
+            && $this->home_dzongkhag !== null
+            && $this->purpose !== null
+            && $this->interestedInGenders() !== []
+            && $this->photos()->exists();
+    }
+
+    /**
+     * Stamp the member as onboarded when sign-up is complete. The stamp is a conditional update, so two copies of the
+     * same member set it only once; a copy that loses that race re-reads the stored value.
+     *
+     * @return bool True only when this call set `onboarded_at`.
+     */
+    public function completeOnboardingIfReady(): bool
+    {
+        if ($this->isOnboarded() || ! $this->isReadyForOnboarding()) {
+            return false;
+        }
+
+        $now = now();
+        $updated = static::whereKey($this->id)->whereNull('onboarded_at')->update(['onboarded_at' => $now]);
+        $onboardedAt = $updated > 0 ? $now : static::whereKey($this->id)->value('onboarded_at');
+
+        $this->forceFill(['onboarded_at' => $onboardedAt])->syncOriginalAttribute('onboarded_at');
+
+        return $updated > 0;
     }
 
     public function markVerified(): void

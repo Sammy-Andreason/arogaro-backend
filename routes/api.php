@@ -3,7 +3,10 @@
 use App\Http\Controllers\Api\V1\Auth\LogoutController;
 use App\Http\Controllers\Api\V1\Auth\RequestOtpController;
 use App\Http\Controllers\Api\V1\Auth\VerifyOtpController;
+use App\Http\Controllers\Api\V1\InterestController;
 use App\Http\Controllers\Api\V1\MeController;
+use App\Http\Controllers\Api\V1\PhotoController;
+use App\Http\Controllers\Api\V1\PreferencesController;
 use App\Http\Middleware\EnsureMemberIsActive;
 use App\Http\Middleware\RecordMemberActivity;
 use Illuminate\Support\Facades\Route;
@@ -18,5 +21,11 @@ Route::post('auth/otp/verify', VerifyOtpController::class)
 
 Route::middleware(['auth:sanctum', EnsureMemberIsActive::class, 'throttle:60,1', RecordMemberActivity::class])->group(function () {
     Route::get('me', [MeController::class, 'show'])->name('me.show');
+    Route::put('me', [MeController::class, 'update'])->name('me.update');
+    Route::get('me/preferences', [PreferencesController::class, 'show'])->name('me.preferences.show');
+    Route::put('me/preferences', [PreferencesController::class, 'update'])->name('me.preferences.update');
+    Route::post('me/photos', [PhotoController::class, 'store'])->middleware('throttle:photo-uploads')->name('me.photos.store');
+    Route::delete('me/photos/{photo}', [PhotoController::class, 'destroy'])->where('photo', '[0-9]{1,18}')->name('me.photos.destroy');
+    Route::get('interests', [InterestController::class, 'index'])->name('interests.index');
     Route::post('auth/logout', LogoutController::class)->name('auth.logout');
 });

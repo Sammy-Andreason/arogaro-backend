@@ -22,7 +22,7 @@ class PhotoFactory extends Factory
         return [
             'user_id' => User::factory(),
             'path' => 'https://picsum.photos/seed/'.fake()->uuid().'/600/800',
-            'position' => 0,
+            'position' => 1,
             'status' => PhotoStatus::Pending,
         ];
     }

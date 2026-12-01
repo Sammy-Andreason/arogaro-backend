@@ -72,6 +72,22 @@ class UserFactory extends Factory
         ]);
     }
 
+    /**
+     * A member who has filled in every field onboarding needs but has no photo yet, so is not onboarded.
+     */
+    public function readyToOnboard(): static
+    {
+        return $this->unfinished()
+            ->gender(Gender::Woman)
+            ->interestedIn(Gender::Man)
+            ->livesIn(Dzongkhag::Paro)
+            ->aged(25)
+            ->state(fn (array $attributes): array => [
+                'first_name' => 'Pema',
+                'purpose' => Purpose::HereToDate,
+            ]);
+    }
+
     public function verified(): static
     {
         return $this->state(fn (array $attributes): array => ['verified_at' => now()]);

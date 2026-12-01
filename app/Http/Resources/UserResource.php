@@ -25,6 +25,18 @@ class UserResource extends JsonResource
             'status' => $this->status->value,
             'onboarded' => $this->isOnboarded(),
             'verified' => $this->isVerified(),
+            'birthday' => $this->birthday?->toDateString(),
+            'age' => $this->age,
+            'zodiac_sign' => $this->zodiacSign?->value,
+            'gender' => $this->gender?->value,
+            'interested_in' => collect($this->interestedInGenders())->pluck('value')->all(),
+            'home_dzongkhag' => $this->home_dzongkhag?->value,
+            'purpose' => $this->purpose?->value,
+            'qualification' => $this->qualification?->value,
+            'languages' => $this->languages?->pluck('value')->all() ?? [],
+            'bio' => $this->bio,
+            'interests' => InterestResource::collection($this->interests),
+            'photos' => PhotoResource::collection($this->photos),
         ];
     }
 }

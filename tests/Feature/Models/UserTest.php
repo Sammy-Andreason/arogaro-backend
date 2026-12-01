@@ -6,6 +6,7 @@ use App\Enums\AccountStatus;
 use App\Enums\Dzongkhag;
 use App\Enums\Gender;
 use App\Enums\ZodiacSign;
+use App\Models\Photo;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -157,5 +158,64 @@ class UserTest extends TestCase
         $this->assertTrue($member->is($existing));
         $this->assertSame(1, User::count());
         $this->assertNotNull($existing->fresh()->phone_verified_at);
+    }
+
+    public function test_complete_onboarding_if_ready_sets_once(): void
+    {
+        $member = $this->memberReadyForOnboarding();
+        $stale = User::find($member->id);
+
+        $this->assertTrue($member->completeOnboardingIfReady());
+        $stored = User::whereKey($member->id)->value('onboarded_at');
+        $this->assertNotNull($stored);
+
+        $this->travel(1)->day();
+
+        $this->assertFalse($stale->completeOnboardingIfReady());
+        $this->assertEquals($member->onboarded_at, $stale->onboarded_at);
+        $this->assertEquals($stored, User::whereKey($member->id)->value('onboarded_at'));
+    }
+
+    #[DataProvider('onboardingRequirements')]
+    public function test_is_ready_for_onboarding_requires_each_field(string $requirement): void
+    {
+        $member = $this->memberReadyForOnboarding();
+
+        $this->assertTrue($member->fresh()->isReadyForOnboarding());
+
+        match ($requirement) {
+            'interested_in' => $member->setInterestedInGenders([])->save(),
+            'photo' => $member->photos()->delete(),
+            default => $member->forceFill([$requirement => null])->save(),
+        };
+
+        $this->assertFalse($member->fresh()->isReadyForOnboarding());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function onboardingRequirements(): array
+    {
+        return [
+            'first_name' => ['first_name'],
+            'birthday' => ['birthday'],
+            'gender' => ['gender'],
+            'home_dzongkhag' => ['home_dzongkhag'],
+            'purpose' => ['purpose'],
+            'interested_in' => ['interested_in'],
+            'photo' => ['photo'],
+        ];
+    }
+
+    /**
+     * An unfinished member with every onboarding requirement in place, including one pending photo.
+     */
+    private function memberReadyForOnboarding(): User
+    {
+        $member = User::factory()->readyToOnboard()->create();
+        Photo::factory()->for($member)->create();
+
+        return $member;
     }
 }
