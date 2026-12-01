@@ -18,7 +18,7 @@ class SwipeController extends Controller
     {
         $result = $request->user()->swipeOn(
             $request->integer('target_id'),
-            SwipeAction::from($request->string('action')->toString()),
+            $request->enum('action', SwipeAction::class),
         );
 
         $match = $result['match'];
@@ -33,7 +33,7 @@ class SwipeController extends Controller
                 'target_id' => $result['swipe']->target_id,
                 'action' => $result['swipe']->action->value,
                 'matched' => $match !== null,
-                'match' => $match === null ? null : MatchResource::make($match)->resolve($request),
+                'match' => $match === null ? null : MatchResource::make($match),
             ],
         ], $result['created'] ? 201 : 200);
     }

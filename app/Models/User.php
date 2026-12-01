@@ -243,7 +243,7 @@ class User extends Authenticatable
      */
     public function swipeOn(int $targetId, SwipeAction $action): array
     {
-        $existing = $this->swipesGiven()->where('target_id', $targetId)->first();
+        $existing = $this->swipesGiven()->with('target')->where('target_id', $targetId)->first();
 
         if ($existing !== null) {
             return $this->repeatedSwipe($existing, $existing->target);
@@ -293,7 +293,9 @@ class User extends Authenticatable
      */
     private function repeatedSwipe(Swipe $swipe, User $target): array
     {
-        return ['swipe' => $swipe, 'match' => $this->visibleMatchWith($target->id), 'created' => false, 'target' => $target];
+        $match = $swipe->action === SwipeAction::Like ? $this->visibleMatchWith($target->id) : null;
+
+        return ['swipe' => $swipe, 'match' => $match, 'created' => false, 'target' => $target];
     }
 
     private function visibleMatchWith(int $memberId): ?UserMatch
