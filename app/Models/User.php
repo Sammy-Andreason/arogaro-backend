@@ -301,6 +301,96 @@ class User extends Authenticatable
         });
     }
 
+    /**
+     * How well a candidate suits this member, from 0 to 100: the weighted sum of the signals plus the small boosts.
+     * Callers load `interests` on both members first, so scoring a whole pool costs no queries.
+     *
+     * @param  array<string, int>  $weights  points per signal, as returned by `Setting::matchWeights()`
+     */
+    public function matchScoreFor(User $candidate, array $weights): int
+    {
+        $sum = $weights['purpose'] * $this->purposeFit($candidate)
+            + $weights['interests'] * $this->interestsFit($candidate)
+            + $weights['language'] * $this->languageFit($candidate)
+            + $weights['dzongkhag'] * $this->dzongkhagFit($candidate)
+            + $weights['age'] * $this->ageFit($candidate)
+            + $weights['qualification'] * $this->qualificationFit($candidate);
+
+        if ($candidate->last_active_at?->gte(now()->subDays(config('matching.boosts.recently_active_days')))) {
+            $sum += config('matching.boosts.recently_active');
+        }
+
+        if ($candidate->isVerified()) {
+            $sum += config('matching.boosts.verified');
+        }
+
+        return min(100, (int) round($sum));
+    }
+
+    private function purposeFit(User $candidate): float
+    {
+        if ($this->purpose === $candidate->purpose) {
+            return 1.0;
+        }
+
+        return $this->purpose === Purpose::OpenToChat || $candidate->purpose === Purpose::OpenToChat ? 0.5 : 0.0;
+    }
+
+    private function interestsFit(User $candidate): float
+    {
+        $mine = $this->interests->modelKeys();
+        $theirs = $candidate->interests->modelKeys();
+        $union = count(array_unique([...$mine, ...$theirs]));
+
+        return $union === 0 ? 0.0 : count(array_intersect($mine, $theirs)) / $union;
+    }
+
+    private function languageFit(User $candidate): float
+    {
+        $mine = $this->languages?->map(fn (Language $language): string => $language->value)->all() ?? [];
+        $theirs = $candidate->languages?->map(fn (Language $language): string => $language->value)->all() ?? [];
+
+        return array_intersect($mine, $theirs) === [] ? 0.0 : 1.0;
+    }
+
+    private function dzongkhagFit(User $candidate): float
+    {
+        return $this->home_dzongkhag !== null && $this->home_dzongkhag === $candidate->home_dzongkhag ? 1.0 : 0.0;
+    }
+
+    /**
+     * Full points at the middle of this member's preferred age range, tapering to half points at either edge.
+     */
+    private function ageFit(User $candidate): float
+    {
+        if ($candidate->age === null || $this->preferred_age_min === null || $this->preferred_age_max === null) {
+            return 0.0;
+        }
+
+        $half = ($this->preferred_age_max - $this->preferred_age_min) / 2;
+
+        if ($half <= 0) {
+            return 1.0;
+        }
+
+        $middle = ($this->preferred_age_min + $this->preferred_age_max) / 2;
+
+        return max(0.0, min(1.0, 1 - 0.5 * abs($candidate->age - $middle) / $half));
+    }
+
+    private function qualificationFit(User $candidate): float
+    {
+        if ($this->qualification === null || $candidate->qualification === null) {
+            return 0.0;
+        }
+
+        return match (abs($this->qualification->level() - $candidate->qualification->level())) {
+            0 => 1.0,
+            1 => 0.5,
+            default => 0.0,
+        };
+    }
+
     public function isVerified(): bool
     {
         return $this->verified_at !== null;
