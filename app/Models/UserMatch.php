@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\AccountStatus;
 use Database\Factories\UserMatchFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -10,6 +11,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 
 /**
  * A mutual like. Stored once per pair, with the lower user id in `user_one_id`.
@@ -77,6 +79,33 @@ class UserMatch extends Model
     protected function involving(Builder $query, User $user): void
     {
         $query->whereAny(['user_one_id', 'user_two_id'], $user->id);
+    }
+
+    /**
+     * The viewer's matches that are not hidden: both members are active and neither has blocked the other. A hidden
+     * match is kept, and shows again once the member is reactivated or the block is removed.
+     */
+    #[Scope]
+    protected function visibleTo(Builder $query, User $viewer): void
+    {
+        $query->involving($viewer)
+            ->whereHas('userOne', fn (Builder $member) => $member->where('status', AccountStatus::Active))
+            ->whereHas('userTwo', fn (Builder $member) => $member->where('status', AccountStatus::Active))
+            ->whereNotExists(fn (QueryBuilder $blocks) => $blocks->selectRaw('1')
+                ->from('blocks')
+                ->where(fn (QueryBuilder $pair) => $pair->whereColumn('blocks.blocker_id', 'matches.user_one_id')
+                    ->whereColumn('blocks.blocked_id', 'matches.user_two_id'))
+                ->orWhere(fn (QueryBuilder $pair) => $pair->whereColumn('blocks.blocker_id', 'matches.user_two_id')
+                    ->whereColumn('blocks.blocked_id', 'matches.user_one_id')));
+    }
+
+    /**
+     * The row for one pair of members, whichever order their ids are given in.
+     */
+    #[Scope]
+    protected function forPair(Builder $query, int $aId, int $bId): void
+    {
+        $query->where('user_one_id', min($aId, $bId))->where('user_two_id', max($aId, $bId));
     }
 
     public function otherUser(User $user): User

@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Models;
 
+use App\Enums\AccountStatus;
+use App\Models\Block;
 use App\Models\User;
 use App\Models\UserMatch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -58,5 +60,34 @@ class UserMatchTest extends TestCase
 
         $this->assertSame(3, $match->user_one_id);
         $this->assertSame(12, $match->user_two_id);
+    }
+
+    public function test_visible_to_hides_matches_with_inactive_or_blocked_members(): void
+    {
+        [$viewer, $visible, $banned, $suspended, $blockedByViewer, $blockedViewer, $stranger] = User::factory()->count(7)->create()->all();
+        $kept = UserMatch::between($viewer, $visible);
+        UserMatch::between($viewer, $banned);
+        UserMatch::between($suspended, $viewer);
+        UserMatch::between($viewer, $blockedByViewer);
+        UserMatch::between($blockedViewer, $viewer);
+        UserMatch::between($visible, $stranger);
+        $banned->forceFill(['status' => AccountStatus::Banned])->save();
+        $suspended->forceFill(['status' => AccountStatus::Suspended])->save();
+        Block::factory()->create(['blocker_id' => $viewer->id, 'blocked_id' => $blockedByViewer->id]);
+        Block::factory()->create(['blocker_id' => $blockedViewer->id, 'blocked_id' => $viewer->id]);
+        Block::factory()->create(['blocker_id' => $stranger->id, 'blocked_id' => $viewer->id]);
+
+        $this->assertSame([$kept->id], UserMatch::visibleTo($viewer)->pluck('id')->all());
+        $this->assertSame(6, UserMatch::count());
+    }
+
+    public function test_for_pair_finds_the_row_in_either_order(): void
+    {
+        [$a, $b, $c] = User::factory()->count(3)->create()->all();
+        $match = UserMatch::between($a, $b);
+        UserMatch::between($a, $c);
+
+        $this->assertSame([$match->id], UserMatch::forPair($b->id, $a->id)->pluck('id')->all());
+        $this->assertSame([$match->id], UserMatch::forPair($a->id, $b->id)->pluck('id')->all());
     }
 }

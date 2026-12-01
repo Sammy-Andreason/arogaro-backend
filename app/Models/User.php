@@ -9,6 +9,7 @@ use App\Enums\Language;
 use App\Enums\PhotoStatus;
 use App\Enums\Purpose;
 use App\Enums\Qualification;
+use App\Enums\SwipeAction;
 use App\Enums\ZodiacSign;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -25,6 +26,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\HasApiTokens;
 use LogicException;
 
@@ -224,6 +226,87 @@ class User extends Authenticatable
             ->whereDoesntHave('swipesReceived', fn (Builder $swipes) => $swipes->where('swiper_id', $viewer->id))
             ->whereDoesntHave('blocksReceived', fn (Builder $blocks) => $blocks->where('blocker_id', $viewer->id))
             ->whereDoesntHave('blocksGiven', fn (Builder $blocks) => $blocks->where('blocked_id', $viewer->id));
+    }
+
+    /**
+     * Like or pass on a member. The first swipe on a member is final: a repeat returns the stored swipe, whatever action
+     * it sends, and writes nothing. A like that answers the target's like creates the pair's match. `match` is the
+     * pair's visible match, or null when there is none or it is hidden.
+     *
+     * @return array{swipe: Swipe, match: ?UserMatch, created: bool, target: User}
+     *
+     * @throws ValidationException when the target is not in this member's deck
+     */
+    public function swipeOn(int $targetId, SwipeAction $action): array
+    {
+        $existing = $this->swipesGiven()->where('target_id', $targetId)->first();
+
+        if ($existing !== null) {
+            return $this->repeatedSwipe($existing, $existing->target);
+        }
+
+        $this->ensureInDeck($targetId);
+
+        return DB::transaction(function () use ($targetId, $action): array {
+            $members = static::whereKey([$this->id, $targetId])->orderBy('id')->lockForUpdate()->get();
+
+            if ($members->count() < 2) {
+                throw $this->unavailableTarget();
+            }
+
+            $target = $members->find($targetId);
+            $existing = $this->swipesGiven()->where('target_id', $targetId)->first();
+
+            if ($existing !== null) {
+                return $this->repeatedSwipe($existing, $target);
+            }
+
+            $this->ensureInDeck($targetId);
+
+            $swipe = $this->swipesGiven()->createOrFirst(['target_id' => $targetId], ['action' => $action]);
+            $created = $swipe->wasRecentlyCreated;
+
+            $answersALike = $created && $action === SwipeAction::Like && $target->swipesGiven()
+                ->where('target_id', $this->id)
+                ->where('action', SwipeAction::Like)
+                ->lockForUpdate()
+                ->first() !== null;
+
+            return [
+                'swipe' => $swipe,
+                'match' => $answersALike ? UserMatch::between($this, $target) : $this->visibleMatchWith($targetId),
+                'created' => $created,
+                'target' => $target,
+            ];
+        }, 3);
+    }
+
+    /**
+     * @return array{swipe: Swipe, match: ?UserMatch, created: false, target: User}
+     */
+    private function repeatedSwipe(Swipe $swipe, User $target): array
+    {
+        return ['swipe' => $swipe, 'match' => $this->visibleMatchWith($target->id), 'created' => false, 'target' => $target];
+    }
+
+    private function visibleMatchWith(int $memberId): ?UserMatch
+    {
+        return UserMatch::visibleTo($this)->forPair($this->id, $memberId)->first();
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function ensureInDeck(int $targetId): void
+    {
+        if (! static::query()->inDeckOf($this)->whereKey($targetId)->exists()) {
+            throw $this->unavailableTarget();
+        }
+    }
+
+    private function unavailableTarget(): ValidationException
+    {
+        return ValidationException::withMessages(['target_id' => "This member isn't available."]);
     }
 
     /**
