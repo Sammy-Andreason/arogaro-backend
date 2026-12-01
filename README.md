@@ -33,6 +33,11 @@ Send `Authorization: Bearer <token>` on authenticated routes. v1 accepts +975 (B
 | POST | `/api/v1/auth/otp/request` | Send a sign-in code to `phone`. |
 | POST | `/api/v1/auth/otp/verify` | `phone`, `code`, optional `device_name`. Returns a token; creates the member on first sign-in. |
 | GET | `/api/v1/me` | The signed-in member. |
+| PUT | `/api/v1/me` | Partial; only sent fields change. |
+| GET/PUT | `/api/v1/me/preferences` | PUT replaces all three fields. |
+| POST | `/api/v1/me/photos` | Multipart field `photo`; jpg/png/webp, 400–4096 px a side, at most 8 MB; re-encoded to JPEG without metadata. |
+| DELETE | `/api/v1/me/photos/{id}` | |
+| GET | `/api/v1/interests` | |
 | POST | `/api/v1/auth/logout` | Revokes the current token only. |
 
 - A suspended or banned member gets 403 `{"message", "status"}` from verify and from every authenticated route.
@@ -43,6 +48,12 @@ Send `Authorization: Bearer <token>` on authenticated routes. v1 accepts +975 (B
 - Only the cooldown 429 on `auth/otp/request` carries `resend_in`; other 429s do not.
 - Per-IP limits need `trustProxies` configured once the deployment is known. Behind a load balancer every member would otherwise share one IP limit.
 - In production, `php artisan schedule:run` must run every minute so expired codes are pruned.
+- **Onboarding rule.** It needs first name, birthday, gender, who they're interested in, home dzongkhag, purpose and one photo of any status. Once set, it never clears. The app must add a home-dzongkhag screen, which the design lacks.
+- **Photo URLs.** Photos are public URLs on the `public` disk, under unguessable names. Pending and rejected files stay reachable until deleted. `php artisan storage:link` is needed, and production storage is still open.
+- **Client resizing.** The client must resize photos to about 1600 px before uploading, because full-size phone photos exceed 4096 px and are refused.
+- **Server extensions.** The server needs GD (JPEG, PNG, WebP) and `exif`.
+- **Deleting members.** Deleting a member must also delete their photo files; the database cascade does not.
+- **Owner-only resources.** `UserResource` and `PhotoResource` are for the owner only.
 
 ## Stack
 
