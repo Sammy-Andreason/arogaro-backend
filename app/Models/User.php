@@ -329,7 +329,7 @@ class User extends Authenticatable
 
     private function purposeFit(User $candidate): float
     {
-        if ($this->purpose === $candidate->purpose) {
+        if ($this->purpose !== null && $this->purpose === $candidate->purpose) {
             return 1.0;
         }
 
@@ -347,8 +347,8 @@ class User extends Authenticatable
 
     private function languageFit(User $candidate): float
     {
-        $mine = $this->languages?->map(fn (Language $language): string => $language->value)->all() ?? [];
-        $theirs = $candidate->languages?->map(fn (Language $language): string => $language->value)->all() ?? [];
+        $mine = $this->languages?->pluck('value')->all() ?? [];
+        $theirs = $candidate->languages?->pluck('value')->all() ?? [];
 
         return array_intersect($mine, $theirs) === [] ? 0.0 : 1.0;
     }
@@ -375,7 +375,7 @@ class User extends Authenticatable
 
         $middle = ($this->preferred_age_min + $this->preferred_age_max) / 2;
 
-        return max(0.0, min(1.0, 1 - 0.5 * abs($candidate->age - $middle) / $half));
+        return max(0.0, 1 - 0.5 * abs($candidate->age - $middle) / $half);
     }
 
     private function qualificationFit(User $candidate): float
