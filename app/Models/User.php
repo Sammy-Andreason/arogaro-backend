@@ -233,6 +233,10 @@ class User extends Authenticatable
      * it sends, and writes nothing. A like that answers the target's like creates the pair's match. `match` is the
      * pair's visible match, or null when there is none or it is hidden.
      *
+     * Both members' rows are locked in id order before anything is re-read, so two members liking each other at the
+     * same moment still get their match. This relies on READ COMMITTED (the Postgres default) or MySQL's default
+     * REPEATABLE READ; stricter Postgres isolation levels would break it.
+     *
      * @return array{swipe: Swipe, match: ?UserMatch, created: bool, target: User}
      *
      * @throws ValidationException when the target is not in this member's deck
@@ -266,18 +270,21 @@ class User extends Authenticatable
             $swipe = $this->swipesGiven()->createOrFirst(['target_id' => $targetId], ['action' => $action]);
             $created = $swipe->wasRecentlyCreated;
 
-            $answersALike = $created && $action === SwipeAction::Like && $target->swipesGiven()
-                ->where('target_id', $this->id)
-                ->where('action', SwipeAction::Like)
-                ->lockForUpdate()
-                ->first() !== null;
+            $match = null;
 
-            return [
-                'swipe' => $swipe,
-                'match' => $answersALike ? UserMatch::between($this, $target) : $this->visibleMatchWith($targetId),
-                'created' => $created,
-                'target' => $target,
-            ];
+            if ($created && $action === SwipeAction::Like) {
+                $theyLikedThisMember = $target->swipesGiven()
+                    ->where('target_id', $this->id)
+                    ->where('action', SwipeAction::Like)
+                    ->lockForUpdate()
+                    ->exists();
+
+                if ($theyLikedThisMember) {
+                    $match = UserMatch::between($this, $target);
+                }
+            }
+
+            return ['swipe' => $swipe, 'match' => $match, 'created' => $created, 'target' => $target];
         }, 3);
     }
 
