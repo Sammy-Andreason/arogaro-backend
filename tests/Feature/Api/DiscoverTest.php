@@ -104,7 +104,7 @@ class DiscoverTest extends TestCase
 
         $this->discover($viewer, ['per_page' => 99])
             ->assertConflict()
-            ->assertExactJson(['message' => 'Finish your profile to see matches.']);
+            ->assertExactJson(['message' => 'Finish your profile first.']);
     }
 
     public function test_card_omits_match_and_photos_when_not_prepared(): void
