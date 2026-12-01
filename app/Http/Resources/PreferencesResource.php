@@ -19,7 +19,7 @@ class PreferencesResource extends JsonResource
         return [
             'age_min' => $this->preferred_age_min,
             'age_max' => $this->preferred_age_max,
-            'dzongkhags' => $this->preferred_dzongkhags->pluck('value')->values()->all(),
+            'dzongkhags' => $this->preferred_dzongkhags->pluck('value')->all(),
         ];
     }
 }

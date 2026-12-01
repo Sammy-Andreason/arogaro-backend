@@ -33,7 +33,7 @@ class UserResource extends JsonResource
             'home_dzongkhag' => $this->home_dzongkhag?->value,
             'purpose' => $this->purpose?->value,
             'qualification' => $this->qualification?->value,
-            'languages' => $this->languages?->pluck('value')->values()->all() ?? [],
+            'languages' => $this->languages?->pluck('value')->all() ?? [],
             'bio' => $this->bio,
             'interests' => InterestResource::collection($this->interests),
             'photos' => PhotoResource::collection($this->photos),
