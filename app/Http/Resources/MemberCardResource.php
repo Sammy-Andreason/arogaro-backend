@@ -29,7 +29,7 @@ class MemberCardResource extends JsonResource
             'home_dzongkhag' => $this->home_dzongkhag?->value,
             'purpose' => $this->purpose?->value,
             'qualification' => $this->qualification?->value,
-            'languages' => $this->languages?->pluck('value')->all() ?? [],
+            'languages' => $this->languageValues(),
             'bio' => $this->bio,
             'verified' => $this->isVerified(),
             'interests' => InterestResource::collection($this->interests),

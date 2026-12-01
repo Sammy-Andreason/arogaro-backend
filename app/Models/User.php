@@ -214,13 +214,13 @@ class User extends Authenticatable
         $query->discoverable()
             ->whereKeyNot($viewer->id)
             ->whereHas('approvedPhotos')
-            ->whereIn('gender', array_map(fn (Gender $gender): string => $gender->value, $viewer->interestedInGenders()))
+            ->whereIn('gender', collect($viewer->interestedInGenders())->pluck('value')->all())
             ->where($viewerGenderColumn, true)
             ->where('birthday', '<=', today()->subYearsNoOverflow($viewer->preferred_age_min))
             ->where('birthday', '>', today()->subYearsNoOverflow($viewer->preferred_age_max + 1))
             ->where('preferred_age_min', '<=', $viewerAge)
             ->where('preferred_age_max', '>=', $viewerAge)
-            ->whereIn('home_dzongkhag', ($viewer->preferred_dzongkhags ?? collect())->map(fn (Dzongkhag $dzongkhag): string => $dzongkhag->value)->all())
+            ->whereIn('home_dzongkhag', $viewer->preferred_dzongkhags?->pluck('value')->all() ?? [])
             ->whereDoesntHave('swipesReceived', fn (Builder $swipes) => $swipes->where('swiper_id', $viewer->id))
             ->whereDoesntHave('blocksReceived', fn (Builder $blocks) => $blocks->where('blocker_id', $viewer->id))
             ->whereDoesntHave('blocksGiven', fn (Builder $blocks) => $blocks->where('blocked_id', $viewer->id));
@@ -376,8 +376,8 @@ class User extends Authenticatable
 
     private function languageFit(User $candidate): float
     {
-        $mine = $this->languages?->pluck('value')->all() ?? [];
-        $theirs = $candidate->languages?->pluck('value')->all() ?? [];
+        $mine = $this->languageValues();
+        $theirs = $candidate->languageValues();
 
         return array_intersect($mine, $theirs) === [] ? 0.0 : 1.0;
     }
@@ -418,6 +418,16 @@ class User extends Authenticatable
             1 => 0.5,
             default => 0.0,
         };
+    }
+
+    /**
+     * The member's languages as their backing values; empty when none are set.
+     *
+     * @return list<string>
+     */
+    public function languageValues(): array
+    {
+        return $this->languages?->pluck('value')->all() ?? [];
     }
 
     public function isVerified(): bool

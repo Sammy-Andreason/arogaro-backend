@@ -21,19 +21,15 @@ class DiscoverController extends Controller
 
         $ranked = $viewer->rankedDeck(Setting::matchWeights());
 
-        $page = (int) $request->validated('page', 1);
-        $perPage = (int) $request->validated('per_page', config('matching.per_page'));
+        $page = $request->integer('page', 1);
+        $perPage = $request->integer('per_page', config('matching.per_page'));
 
-        $paginator = new LengthAwarePaginator(
-            $ranked->forPage($page, $perPage)->values(),
+        return MemberCardResource::collection(new LengthAwarePaginator(
+            $ranked->forPage($page, $perPage)->values()->load('approvedPhotos'),
             $ranked->count(),
             $perPage,
             $page,
             ['path' => $request->url(), 'query' => $request->query()],
-        );
-
-        $paginator->getCollection()->load('approvedPhotos');
-
-        return MemberCardResource::collection($paginator);
+        ));
     }
 }

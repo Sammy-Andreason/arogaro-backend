@@ -98,15 +98,6 @@ class DiscoverTest extends TestCase
         $this->getJson(route('discover'))->assertUnauthorized();
     }
 
-    public function test_unfinished_viewer_gets_409(): void
-    {
-        $viewer = User::factory()->unfinished()->create();
-
-        $this->discover($viewer)
-            ->assertConflict()
-            ->assertExactJson(['message' => 'Finish your profile to see matches.']);
-    }
-
     public function test_unfinished_viewer_gets_409_before_validation(): void
     {
         $viewer = User::factory()->unfinished()->create();
