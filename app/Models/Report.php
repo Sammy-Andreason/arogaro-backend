@@ -25,6 +25,15 @@ class Report extends Model
     use HasFactory;
 
     /**
+     * New reports start open. Mirrors the migration default so unsaved models agree with the database.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'status' => ReportStatus::Open->value,
+    ];
+
+    /**
      * Get the attributes that should be cast.
      *
      * @return array<string, string>

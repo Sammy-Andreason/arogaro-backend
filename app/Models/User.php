@@ -9,6 +9,7 @@ use App\Enums\Language;
 use App\Enums\PhotoStatus;
 use App\Enums\Purpose;
 use App\Enums\Qualification;
+use App\Enums\ReportReason;
 use App\Enums\SwipeAction;
 use App\Enums\ZodiacSign;
 use Database\Factories\UserFactory;
@@ -299,6 +300,34 @@ class User extends Authenticatable
             $this->lockPairWith($memberId);
 
             return $this->blocksGiven()->firstOrCreate(['blocked_id' => $memberId]);
+        }, 3);
+    }
+
+    /**
+     * File a report about a member, optionally blocking them in the same transaction. While this member has an open
+     * report on that member with the same reason, that report is returned (check `wasRecentlyCreated`) and nothing is
+     * written, so staff see no duplicates; a different reason, or a resolved earlier report, creates a new one. Any
+     * existing member can be reported, whatever their status or visibility.
+     *
+     * @throws ValidationException when the member is this member or does not exist
+     */
+    public function report(int $memberId, ReportReason $reason, ?string $details, bool $alsoBlock = false): Report
+    {
+        if ($memberId === $this->id) {
+            throw ValidationException::withMessages(['member_id' => "You can't report yourself."]);
+        }
+
+        return DB::transaction(function () use ($memberId, $reason, $details, $alsoBlock): Report {
+            $this->lockPairWith($memberId);
+
+            $report = $this->reportsFiled()->open()->where('reported_id', $memberId)->where('reason', $reason)->first()
+                ?? $this->reportsFiled()->create(['reported_id' => $memberId, 'reason' => $reason, 'details' => $details]);
+
+            if ($alsoBlock) {
+                $this->block($memberId);
+            }
+
+            return $report;
         }, 3);
     }
 

@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\V1\MatchController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\PhotoController;
 use App\Http\Controllers\Api\V1\PreferencesController;
+use App\Http\Controllers\Api\V1\ReportController;
 use App\Http\Controllers\Api\V1\SwipeController;
 use App\Http\Middleware\EnsureMemberIsActive;
 use App\Http\Middleware\EnsureMemberIsOnboarded;
@@ -35,6 +36,7 @@ Route::middleware(['auth:sanctum', EnsureMemberIsActive::class, 'throttle:60,1',
     Route::get('discover', DiscoverController::class)->middleware(EnsureMemberIsOnboarded::class)->name('discover');
     Route::post('swipes', SwipeController::class)->middleware(EnsureMemberIsOnboarded::class)->name('swipes.store');
     Route::post('blocks', BlockController::class)->middleware(EnsureMemberIsOnboarded::class)->name('blocks.store');
+    Route::post('reports', ReportController::class)->middleware([EnsureMemberIsOnboarded::class, 'throttle:reports'])->name('reports.store');
     Route::get('matches', MatchController::class)->name('matches.index');
     Route::post('auth/logout', LogoutController::class)->name('auth.logout');
 });
