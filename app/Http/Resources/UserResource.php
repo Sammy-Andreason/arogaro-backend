@@ -2,8 +2,6 @@
 
 namespace App\Http\Resources;
 
-use App\Enums\Gender;
-use App\Enums\Language;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -31,11 +29,11 @@ class UserResource extends JsonResource
             'age' => $this->age,
             'zodiac_sign' => $this->zodiacSign?->value,
             'gender' => $this->gender?->value,
-            'interested_in' => array_map(fn (Gender $gender): string => $gender->value, $this->interestedInGenders()),
+            'interested_in' => collect($this->interestedInGenders())->pluck('value')->all(),
             'home_dzongkhag' => $this->home_dzongkhag?->value,
             'purpose' => $this->purpose?->value,
             'qualification' => $this->qualification?->value,
-            'languages' => $this->languages?->map(fn (Language $language): string => $language->value)->values()->all() ?? [],
+            'languages' => $this->languages?->pluck('value')->values()->all() ?? [],
             'bio' => $this->bio,
             'interests' => InterestResource::collection($this->interests),
             'photos' => PhotoResource::collection($this->photos),

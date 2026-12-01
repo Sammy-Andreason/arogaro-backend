@@ -42,9 +42,8 @@ class MeTest extends TestCase
     {
         $member = User::factory()->create();
         $member->interests()->attach(Interest::factory()->count(2)->create());
-        Photo::factory()->for($member)->approved()->create(['position' => 2]);
+        $approved = Photo::factory()->for($member)->approved()->create(['position' => 2]);
         $rejected = Photo::factory()->for($member)->rejected()->create(['position' => 1]);
-        $approved = $member->photos()->where('position', 2)->first();
 
         $this->withToken($this->tokenFor($member))->getJson(route('me.show'))
             ->assertOk()
@@ -52,7 +51,7 @@ class MeTest extends TestCase
             ->assertJsonPath('data.age', $member->age)
             ->assertJsonPath('data.zodiac_sign', $member->zodiacSign->value)
             ->assertJsonPath('data.gender', $member->gender->value)
-            ->assertJsonPath('data.interested_in', array_map(fn ($gender) => $gender->value, $member->interestedInGenders()))
+            ->assertJsonPath('data.interested_in', collect($member->interestedInGenders())->pluck('value')->all())
             ->assertJsonPath('data.home_dzongkhag', $member->home_dzongkhag->value)
             ->assertJsonPath('data.purpose', $member->purpose->value)
             ->assertJsonPath('data.qualification', $member->qualification->value)
