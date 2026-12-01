@@ -37,9 +37,40 @@ class InterestResourceTest extends TestCase
 
         Livewire::test(ManageInterests::class)
             ->callAction(TestAction::make('create'), data: ['name' => 'Archery'])
-            ->assertHasFormErrors(['name' => 'unique']);
+            ->assertHasFormErrors(['name']);
 
         $this->assertDatabaseCount('interests', 1);
+    }
+
+    public function test_duplicate_differing_only_in_case_or_spacing_is_rejected(): void
+    {
+        Interest::factory()->create(['name' => 'Archery']);
+
+        Livewire::test(ManageInterests::class)
+            ->callAction(TestAction::make('create'), data: ['name' => '  archery '])
+            ->assertHasFormErrors(['name']);
+
+        $this->assertDatabaseCount('interests', 1);
+    }
+
+    public function test_renaming_an_interest_to_a_new_casing_of_itself_is_allowed(): void
+    {
+        $interest = Interest::factory()->create(['name' => 'archery']);
+
+        Livewire::test(ManageInterests::class)
+            ->callAction(TestAction::make('edit')->table($interest), data: ['name' => 'Archery'])
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('Archery', $interest->fresh()->name);
+    }
+
+    public function test_names_are_saved_without_extra_spaces(): void
+    {
+        Livewire::test(ManageInterests::class)
+            ->callAction(TestAction::make('create'), data: ['name' => '  Rock   climbing '])
+            ->assertHasNoFormErrors();
+
+        $this->assertDatabaseHas('interests', ['name' => 'Rock climbing']);
     }
 
     public function test_table_shows_member_count_per_interest(): void

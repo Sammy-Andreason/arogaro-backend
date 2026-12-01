@@ -22,4 +22,29 @@ class UpdatePreferencesRequest extends FormRequest
             'dzongkhags.*' => ['distinct', Rule::enum(Dzongkhag::class)],
         ];
     }
+
+    /**
+     * Messages the app can show as they are.
+     *
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'age_min.min' => 'The youngest age you can choose is :min.',
+            'age_max.gte' => 'The oldest age can\'t be lower than the youngest.',
+            'dzongkhags.required' => 'Choose at least one dzongkhag.',
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function attributes(): array
+    {
+        return [
+            'age_min' => 'youngest age',
+            'age_max' => 'oldest age',
+        ];
+    }
 }

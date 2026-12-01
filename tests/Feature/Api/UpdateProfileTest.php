@@ -131,6 +131,19 @@ class UpdateProfileTest extends TestCase
         $this->assertSame(0, $member->interests()->count());
     }
 
+    public function test_messages_are_written_for_members(): void
+    {
+        $member = User::factory()->create();
+
+        $this->withToken($this->tokenFor($member))
+            ->putJson(route('me.update'), ['birthday' => now()->subYears(17)->toDateString(), 'interested_in' => []])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors([
+                'birthday' => 'You must be at least 18 to use AroGaro.',
+                'interested_in' => "Choose at least one gender you'd like to meet.",
+            ]);
+    }
+
     /**
      * @param  array<string, mixed>  $payload
      */

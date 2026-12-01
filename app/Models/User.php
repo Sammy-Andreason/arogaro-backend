@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\AsEnumCollection;
 use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -25,6 +26,7 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\HasApiTokens;
+use LogicException;
 
 /**
  * An AroGaro member: someone who signs in to the mobile app with their phone.
@@ -101,6 +103,16 @@ class User extends Authenticatable
     public function photos(): HasMany
     {
         return $this->hasMany(Photo::class)->orderBy('position');
+    }
+
+    /**
+     * Photos that passed moderation, in display order. Only these are shown to other members.
+     *
+     * @return HasMany<Photo, $this>
+     */
+    public function approvedPhotos(): HasMany
+    {
+        return $this->photos()->where('status', PhotoStatus::Approved);
     }
 
     /**
@@ -186,6 +198,35 @@ class User extends Authenticatable
     }
 
     /**
+     * Stage 1 of the deck: the members this viewer may be shown. Throws for a viewer who is not onboarded. Every preference must
+     * match both ways, and nobody the viewer already swiped on or has a block with (either way) appears.
+     */
+    #[Scope]
+    protected function inDeckOf(Builder $query, User $viewer): void
+    {
+        if (! $viewer->isOnboarded()) {
+            throw new LogicException('The deck needs an onboarded viewer.');
+        }
+
+        $viewerAge = $viewer->age;
+        $viewerGenderColumn = $viewer->gender->interestColumn();
+
+        $query->discoverable()
+            ->whereKeyNot($viewer->id)
+            ->whereHas('approvedPhotos')
+            ->whereIn('gender', collect($viewer->interestedInGenders())->pluck('value')->all())
+            ->where($viewerGenderColumn, true)
+            ->where('birthday', '<=', today()->subYearsNoOverflow($viewer->preferred_age_min))
+            ->where('birthday', '>', today()->subYearsNoOverflow($viewer->preferred_age_max + 1))
+            ->where('preferred_age_min', '<=', $viewerAge)
+            ->where('preferred_age_max', '>=', $viewerAge)
+            ->whereIn('home_dzongkhag', $viewer->preferred_dzongkhags?->pluck('value')->all() ?? [])
+            ->whereDoesntHave('swipesReceived', fn (Builder $swipes) => $swipes->where('swiper_id', $viewer->id))
+            ->whereDoesntHave('blocksReceived', fn (Builder $blocks) => $blocks->where('blocker_id', $viewer->id))
+            ->whereDoesntHave('blocksGiven', fn (Builder $blocks) => $blocks->where('blocked_id', $viewer->id));
+    }
+
+    /**
      * @return Attribute<string, never>
      */
     protected function name(): Attribute
@@ -264,6 +305,129 @@ class User extends Authenticatable
 
             return $member;
         });
+    }
+
+    /**
+     * This member's deck, best match first: the `matching.candidate_pool` most recently active members who pass
+     * {@see inDeckOf()} (never-active last), each with its `match_score` attribute set. The ranking is recomputed on every call.
+     *
+     * @param  array<string, int>  $weights  points per signal, as returned by `Setting::matchWeights()`
+     * @return Collection<int, User>
+     */
+    public function rankedDeck(array $weights): Collection
+    {
+        $this->loadMissing('interests');
+
+        return static::query()->inDeckOf($this)
+            ->orderByRaw('case when last_active_at is null then 1 else 0 end')
+            ->orderByDesc('last_active_at')
+            ->orderBy('id')
+            ->limit(config('matching.candidate_pool'))
+            ->with('interests')
+            ->get()
+            ->each(fn (User $candidate) => $candidate->setAttribute('match_score', $this->matchScoreFor($candidate, $weights)))
+            ->sortByDesc('match_score')
+            ->values();
+    }
+
+    /**
+     * How well a candidate suits this member, from 0 to 100: the weighted sum of the signals plus the small boosts.
+     * Callers load `interests` on both members first, so scoring a whole pool costs no queries.
+     *
+     * @param  array<string, int>  $weights  points per signal, as returned by `Setting::matchWeights()`
+     */
+    public function matchScoreFor(User $candidate, array $weights): int
+    {
+        $sum = $weights['purpose'] * $this->purposeFit($candidate)
+            + $weights['interests'] * $this->interestsFit($candidate)
+            + $weights['language'] * $this->languageFit($candidate)
+            + $weights['dzongkhag'] * $this->dzongkhagFit($candidate)
+            + $weights['age'] * $this->ageFit($candidate)
+            + $weights['qualification'] * $this->qualificationFit($candidate);
+
+        if ($candidate->last_active_at?->gte(now()->subDays(config('matching.boosts.recently_active_days')))) {
+            $sum += config('matching.boosts.recently_active');
+        }
+
+        if ($candidate->isVerified()) {
+            $sum += config('matching.boosts.verified');
+        }
+
+        return min(100, (int) round($sum));
+    }
+
+    private function purposeFit(User $candidate): float
+    {
+        if ($this->purpose !== null && $this->purpose === $candidate->purpose) {
+            return 1.0;
+        }
+
+        return $this->purpose === Purpose::OpenToChat || $candidate->purpose === Purpose::OpenToChat ? 0.5 : 0.0;
+    }
+
+    private function interestsFit(User $candidate): float
+    {
+        $mine = $this->interests->modelKeys();
+        $theirs = $candidate->interests->modelKeys();
+        $union = count(array_unique([...$mine, ...$theirs]));
+
+        return $union === 0 ? 0.0 : count(array_intersect($mine, $theirs)) / $union;
+    }
+
+    private function languageFit(User $candidate): float
+    {
+        $mine = $this->languageValues();
+        $theirs = $candidate->languageValues();
+
+        return array_intersect($mine, $theirs) === [] ? 0.0 : 1.0;
+    }
+
+    private function dzongkhagFit(User $candidate): float
+    {
+        return $this->home_dzongkhag !== null && $this->home_dzongkhag === $candidate->home_dzongkhag ? 1.0 : 0.0;
+    }
+
+    /**
+     * Full points at the middle of this member's preferred age range, tapering to half points at either edge.
+     */
+    private function ageFit(User $candidate): float
+    {
+        if ($candidate->age === null || $this->preferred_age_min === null || $this->preferred_age_max === null) {
+            return 0.0;
+        }
+
+        $half = ($this->preferred_age_max - $this->preferred_age_min) / 2;
+
+        if ($half <= 0) {
+            return 1.0;
+        }
+
+        $middle = ($this->preferred_age_min + $this->preferred_age_max) / 2;
+
+        return max(0.0, 1 - 0.5 * abs($candidate->age - $middle) / $half);
+    }
+
+    private function qualificationFit(User $candidate): float
+    {
+        if ($this->qualification === null || $candidate->qualification === null) {
+            return 0.0;
+        }
+
+        return match (abs($this->qualification->level() - $candidate->qualification->level())) {
+            0 => 1.0,
+            1 => 0.5,
+            default => 0.0,
+        };
+    }
+
+    /**
+     * The member's languages as their backing values; empty when none are set.
+     *
+     * @return list<string>
+     */
+    public function languageValues(): array
+    {
+        return $this->languages?->pluck('value')->all() ?? [];
     }
 
     public function isVerified(): bool

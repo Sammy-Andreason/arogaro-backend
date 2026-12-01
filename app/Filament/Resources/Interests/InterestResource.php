@@ -6,6 +6,7 @@ use App\Filament\Resources\Interests\Pages\ManageInterests;
 use App\Models\Interest;
 use App\Models\User;
 use BackedEnum;
+use Closure;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
@@ -33,7 +34,11 @@ class InterestResource extends Resource
                 TextInput::make('name')
                     ->required()
                     ->maxLength(50)
-                    ->unique(ignoreRecord: true),
+                    ->rule(fn (?Interest $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($record): void {
+                        if (Interest::nameTaken((string) $value, $record?->getKey())) {
+                            $fail('This interest already exists.');
+                        }
+                    }),
             ]);
     }
 

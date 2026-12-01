@@ -72,6 +72,19 @@ class PreferencesTest extends TestCase
         ];
     }
 
+    public function test_messages_are_written_for_members(): void
+    {
+        $member = User::factory()->create();
+
+        $this->withToken($this->tokenFor($member))
+            ->putJson(route('me.preferences.update'), ['age_min' => 30, 'age_max' => 25, 'dzongkhags' => []])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors([
+                'age_max' => "The oldest age can't be lower than the youngest.",
+                'dzongkhags' => 'Choose at least one dzongkhag.',
+            ]);
+    }
+
     /**
      * @param  array<string, mixed>  $payload
      */

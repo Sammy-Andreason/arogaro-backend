@@ -38,4 +38,19 @@ return [
         'verified' => 2,
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Deck size
+    |--------------------------------------------------------------------------
+    |
+    | candidate_pool is how many of the most recently active members who pass
+    | the hard filters get scored per request. per_page is the default deck page
+    | size and max_per_page the largest a client may ask for.
+    |
+    */
+
+    'candidate_pool' => 500,
+    'per_page' => 20,
+    'max_per_page' => 50,
+
 ];

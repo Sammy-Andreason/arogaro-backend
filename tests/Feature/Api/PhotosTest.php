@@ -240,6 +240,16 @@ class PhotosTest extends TestCase
         ];
     }
 
+    public function test_non_image_upload_gets_a_single_error(): void
+    {
+        $member = User::factory()->create();
+
+        $response = $this->upload($member, UploadedFile::fake()->create('a.pdf', 10, 'application/pdf'))
+            ->assertUnprocessable();
+
+        $this->assertCount(1, $response->json('errors.photo'));
+    }
+
     /**
      * @param  Closure(): ?UploadedFile  $makeFile
      */
