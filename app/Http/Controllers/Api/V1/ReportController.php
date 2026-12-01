@@ -20,12 +20,12 @@ class ReportController extends Controller
 
         $report = $member->report(
             $request->integer('member_id'),
-            ReportReason::from($request->string('reason')->toString()),
+            $request->enum('reason', ReportReason::class),
             $request->input('details'),
             $request->boolean('block'),
         );
 
-        $blocked = $member->hasBlocked($report->reported_id);
+        $blocked = $request->boolean('block') || $member->hasBlocked($report->reported_id);
 
         return (new MemberReportResource($report, $blocked))
             ->response()

@@ -33,10 +33,12 @@ Route::middleware(['auth:sanctum', EnsureMemberIsActive::class, 'throttle:60,1',
     Route::post('me/photos', [PhotoController::class, 'store'])->middleware('throttle:photo-uploads')->name('me.photos.store');
     Route::delete('me/photos/{photo}', [PhotoController::class, 'destroy'])->where('photo', '[0-9]{1,18}')->name('me.photos.destroy');
     Route::get('interests', [InterestController::class, 'index'])->name('interests.index');
-    Route::get('discover', DiscoverController::class)->middleware(EnsureMemberIsOnboarded::class)->name('discover');
-    Route::post('swipes', SwipeController::class)->middleware(EnsureMemberIsOnboarded::class)->name('swipes.store');
-    Route::post('blocks', BlockController::class)->middleware(EnsureMemberIsOnboarded::class)->name('blocks.store');
-    Route::post('reports', ReportController::class)->middleware([EnsureMemberIsOnboarded::class, 'throttle:reports'])->name('reports.store');
+    Route::middleware(EnsureMemberIsOnboarded::class)->group(function () {
+        Route::get('discover', DiscoverController::class)->name('discover');
+        Route::post('swipes', SwipeController::class)->name('swipes.store');
+        Route::post('blocks', BlockController::class)->name('blocks.store');
+        Route::post('reports', ReportController::class)->middleware('throttle:reports')->name('reports.store');
+    });
     Route::get('matches', MatchController::class)->name('matches.index');
     Route::post('auth/logout', LogoutController::class)->name('auth.logout');
 });

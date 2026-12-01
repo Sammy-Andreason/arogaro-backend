@@ -83,12 +83,12 @@ class BlocksTest extends TestCase
         $member = User::factory()->create();
         $payload = $memberId === null ? [] : ['member_id' => $memberId($member)];
 
-        $this->block($member, $payload)
+        $response = $this->block($member, $payload)
             ->assertUnprocessable()
             ->assertJsonValidationErrors('member_id');
 
         if ($message !== '') {
-            $this->assertSame([$message], $this->block($member, $payload)->json('errors.member_id'));
+            $this->assertSame([$message], $response->json('errors.member_id'));
         }
 
         $this->assertDatabaseCount('blocks', 0);

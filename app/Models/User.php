@@ -299,8 +299,16 @@ class User extends Authenticatable
         return DB::transaction(function () use ($memberId): Block {
             $this->lockPairWith($memberId);
 
-            return $this->blocksGiven()->firstOrCreate(['blocked_id' => $memberId]);
+            return $this->recordBlock($memberId);
         }, 3);
+    }
+
+    /**
+     * Store the block, or return the existing one. The caller holds the pair lock inside its transaction.
+     */
+    private function recordBlock(int $memberId): Block
+    {
+        return $this->blocksGiven()->firstOrCreate(['blocked_id' => $memberId]);
     }
 
     /**
@@ -324,7 +332,7 @@ class User extends Authenticatable
                 ?? $this->reportsFiled()->create(['reported_id' => $memberId, 'reason' => $reason, 'details' => $details]);
 
             if ($alsoBlock) {
-                $this->block($memberId);
+                $this->recordBlock($memberId);
             }
 
             return $report;

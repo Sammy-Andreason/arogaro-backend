@@ -35,7 +35,7 @@ class BlockTest extends TestCase
     }
 
     /**
-     * A member who passes every filter of the other helper's members.
+     * A member who appears in the deck of an opposite-gender member built by the same helper, and vice versa.
      */
     private function member(Gender $gender, Gender $interestedIn): User
     {
