@@ -52,7 +52,7 @@ class BlocksTest extends TestCase
             $response->assertJsonStructure(['data' => ['member_id', 'blocked_at']])
                 ->assertJsonPath('data.member_id', $other->id);
             $this->assertSame(
-                Block::first()->created_at->toJSON(),
+                Block::first()->created_at->toIso8601String(),
                 $response->json('data.blocked_at'),
             );
         }
@@ -122,9 +122,12 @@ class BlocksTest extends TestCase
 
         $this->block($member, ['member_id' => $other->id])->assertCreated();
 
-        $this->app['auth']->forgetGuards();
-        $this->withToken($this->tokenFor($member))->getJson(route('matches.index'))
-            ->assertOk()->assertJsonCount(0, 'data');
+        foreach ([$member, $other] as $side) {
+            $this->app['auth']->forgetGuards();
+            $this->withToken($this->tokenFor($side))->getJson(route('matches.index'))
+                ->assertOk()->assertJsonCount(0, 'data');
+        }
+
         $this->assertDatabaseCount('matches', 1);
     }
 }

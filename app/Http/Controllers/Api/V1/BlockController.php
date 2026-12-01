@@ -19,7 +19,7 @@ class BlockController extends Controller
         return response()->json([
             'data' => [
                 'member_id' => $block->blocked_id,
-                'blocked_at' => $block->created_at->toJSON(),
+                'blocked_at' => $block->created_at->toIso8601String(),
             ],
         ], $block->wasRecentlyCreated ? 201 : 200);
     }
