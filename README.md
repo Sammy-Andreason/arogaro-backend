@@ -38,6 +38,7 @@ Send `Authorization: Bearer <token>` on authenticated routes. v1 accepts +975 (B
 | POST | `/api/v1/me/photos` | Multipart field `photo`; jpg/png/webp, 400–4096 px a side, at most 8 MB; re-encoded to JPEG without metadata. Returns `meta.onboarded` (whether the upload completed onboarding). Limited to 10 per minute. |
 | DELETE | `/api/v1/me/photos/{id}` | 204; 422 on `photo` when it is an onboarded member's last photo; 404 if not yours. |
 | GET | `/api/v1/interests` | |
+| GET | `/api/v1/discover` | `page`, `per_page` (default 20, max 50). Ranked public cards with a `match` score; 409 until the profile is complete. |
 | POST | `/api/v1/auth/logout` | Revokes the current token only. |
 
 - A suspended or banned member gets 403 `{"message", "status"}` from verify and from every authenticated route.
@@ -55,6 +56,8 @@ Send `Authorization: Bearer <token>` on authenticated routes. v1 accepts +975 (B
 - **Memory.** Decoding a 4096 px upload takes about 64–80 MB, so PHP's `memory_limit` should be at least 256M.
 - **Deleting members.** Deleting a member must also delete their photo files; the database cascade does not.
 - **Owner-only resources.** `UserResource` and `PhotoResource` are for the owner only.
+- **Deck ranking.** The ranking is recomputed on every request over the 500 most recently active candidates, so the app should re-request page 1 after swiping through a page rather than asking for page 2.
+- **Deck cards.** Cards show only approved photos and the first name.
 
 ## Stack
 
