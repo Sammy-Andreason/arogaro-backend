@@ -3,11 +3,13 @@
 namespace App\Models;
 
 use App\Enums\AccountStatus;
+use App\Http\Resources\MatchResource;
 use Database\Factories\UserMatchFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -106,6 +108,18 @@ class UserMatch extends Model
     protected function forPair(Builder $query, int $aId, int $bId): void
     {
         $query->where('user_one_id', min($aId, $bId))->where('user_two_id', max($aId, $bId));
+    }
+
+    /**
+     * Load what {@see MatchResource} shows: each match's other member, with their approved photos
+     * and interests. The viewer's own photos and interests are not loaded.
+     *
+     * @param  Collection<int, self>  $matches
+     */
+    public static function loadCardsFor(Collection $matches, User $viewer): void
+    {
+        $matches->loadMissing(['userOne', 'userTwo']);
+        $matches->map(fn (self $match): User => $match->otherUser($viewer))->load(['approvedPhotos', 'interests']);
     }
 
     public function otherUser(User $user): User

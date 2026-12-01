@@ -19,4 +19,14 @@ class PaginatedRequest extends FormRequest
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:'.config('matching.max_per_page')],
         ];
     }
+
+    public function page(): int
+    {
+        return $this->integer('page', 1);
+    }
+
+    public function perPage(): int
+    {
+        return $this->integer('per_page', config('matching.per_page'));
+    }
 }

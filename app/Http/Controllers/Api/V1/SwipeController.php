@@ -6,6 +6,8 @@ use App\Enums\SwipeAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\StoreSwipeRequest;
 use App\Http\Resources\MatchResource;
+use App\Models\UserMatch;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 
 class SwipeController extends Controller
@@ -24,8 +26,9 @@ class SwipeController extends Controller
         $match = $result['match'];
 
         if ($match !== null) {
-            $target = $result['target']->load(['approvedPhotos', 'interests']);
+            $target = $result['target'];
             $match->setRelation($match->user_one_id === $target->id ? 'userOne' : 'userTwo', $target);
+            UserMatch::loadCardsFor(new Collection([$match]), $request->user());
         }
 
         return response()->json([

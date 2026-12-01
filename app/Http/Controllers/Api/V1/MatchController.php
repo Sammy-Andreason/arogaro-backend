@@ -5,9 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\PaginatedRequest;
 use App\Http\Resources\MatchResource;
-use App\Models\User;
 use App\Models\UserMatch;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class MatchController extends Controller
@@ -23,12 +21,10 @@ class MatchController extends Controller
         $matches = UserMatch::visibleTo($viewer)
             ->latest()
             ->orderByDesc('id')
-            ->with(['userOne', 'userTwo'])
-            ->paginate($request->integer('per_page', config('matching.per_page')))
+            ->paginate($request->perPage())
             ->withQueryString();
 
-        (new Collection($matches->getCollection()->map(fn (UserMatch $match): User => $match->otherUser($viewer))->all()))
-            ->load(['approvedPhotos', 'interests']);
+        UserMatch::loadCardsFor($matches->getCollection(), $viewer);
 
         return MatchResource::collection($matches);
     }

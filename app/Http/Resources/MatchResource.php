@@ -7,8 +7,9 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * A match as the requesting member sees it: when it happened and the other member's public card. The other member's
- * The caller must load `approvedPhotos` and `interests` on the other member; without them the card has no `photos` key.
+ * A match as the requesting member sees it: when it happened and the other member's public card. The caller must load
+ * `approvedPhotos` and `interests` on the other member: without photos the card has no `photos` key, and interests
+ * would lazy-load per match.
  *
  * @mixin UserMatch
  */

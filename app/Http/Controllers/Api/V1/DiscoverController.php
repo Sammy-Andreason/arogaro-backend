@@ -21,8 +21,8 @@ class DiscoverController extends Controller
 
         $ranked = $viewer->rankedDeck(Setting::matchWeights());
 
-        $page = $request->integer('page', 1);
-        $perPage = $request->integer('per_page', config('matching.per_page'));
+        $page = $request->page();
+        $perPage = $request->perPage();
 
         return MemberCardResource::collection(new LengthAwarePaginator(
             $ranked->forPage($page, $perPage)->values()->load('approvedPhotos'),
