@@ -276,7 +276,6 @@ class User extends Authenticatable
                 $theyLikedThisMember = $target->swipesGiven()
                     ->where('target_id', $this->id)
                     ->where('action', SwipeAction::Like)
-                    ->lockForUpdate()
                     ->exists();
 
                 if ($theyLikedThisMember) {
