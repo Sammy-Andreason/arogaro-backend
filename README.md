@@ -38,7 +38,7 @@ Send `Authorization: Bearer <token>` on authenticated routes. v1 accepts +975 (B
 | POST | `/api/v1/me/photos` | Multipart field `photo`; jpg/png/webp, 400–4096 px a side, at most 8 MB; re-encoded to JPEG without metadata. Returns `meta.onboarded` (whether the upload completed onboarding). Limited to 10 per minute. |
 | DELETE | `/api/v1/me/photos/{id}` | 204; 422 on `photo` when it is an onboarded member's last photo; 404 if not yours. |
 | GET | `/api/v1/interests` | |
-| GET | `/api/v1/discover` | `page`, `per_page` (default 20, max 50). Ranked public cards with a `match` score; 409 until the profile is complete. |
+| GET | `/api/v1/discover` | `page`, `per_page` (default 20, max 50). Ranked public cards with a `match` score; 409 until the profile is complete (checked before validation, so an unfinished member gets 409 even with a bad `per_page`). `meta.total` counts only the ranked pool (at most 500 of the most recently active matches), so do not show it as the total number of members. |
 | POST | `/api/v1/auth/logout` | Revokes the current token only. |
 
 - A suspended or banned member gets 403 `{"message", "status"}` from verify and from every authenticated route.

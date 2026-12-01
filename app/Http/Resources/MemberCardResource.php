@@ -9,7 +9,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * A member as other members see them in the deck: first name only, age instead of birthday, approved photos only,
- * and no preferences or account status. Expects `approvedPhotos`, `interests` and the `match` score to be set.
+ * and no preferences or account status. `photos` appears only when `approvedPhotos` is loaded, and `match` only when `rankedDeck()` set `match_score`.
  *
  * @mixin User
  */
@@ -33,12 +33,12 @@ class MemberCardResource extends JsonResource
             'bio' => $this->bio,
             'verified' => $this->isVerified(),
             'interests' => InterestResource::collection($this->interests),
-            'photos' => $this->approvedPhotos->map(fn (Photo $photo, int $index): array => [
+            'photos' => $this->whenLoaded('approvedPhotos', fn (): array => $this->approvedPhotos->map(fn (Photo $photo, int $index): array => [
                 'id' => $photo->id,
                 'url' => $photo->url,
                 'position' => $index + 1,
-            ])->all(),
-            'match' => (int) $this->match,
+            ])->all()),
+            'match' => $this->whenHas('match_score'),
         ];
     }
 }

@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\DiscoverRequest;
 use App\Http\Resources\MemberCardResource;
 use App\Models\Setting;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Pagination\LengthAwarePaginator;
 
@@ -14,15 +13,11 @@ class DiscoverController extends Controller
 {
     /**
      * The viewer's deck: the most recently active members who pass the hard filters, ranked by match score and
-     * paginated. The ranking is recomputed on every request.
+     * paginated. Onboarded viewers only (see EnsureMemberIsOnboarded). The ranking is recomputed on every request.
      */
-    public function __invoke(DiscoverRequest $request): AnonymousResourceCollection|JsonResponse
+    public function __invoke(DiscoverRequest $request): AnonymousResourceCollection
     {
         $viewer = $request->user();
-
-        if (! $viewer->isOnboarded()) {
-            return response()->json(['message' => 'Finish your profile to see matches.'], 409);
-        }
 
         $ranked = $viewer->rankedDeck(Setting::matchWeights());
 

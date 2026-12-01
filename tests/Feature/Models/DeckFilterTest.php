@@ -11,12 +11,21 @@ use App\Models\Photo;
 use App\Models\Swipe;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class DeckFilterTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_deck_requires_an_onboarded_viewer(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The deck needs an onboarded viewer.');
+
+        User::query()->inDeckOf(User::factory()->unfinished()->create())->get();
+    }
 
     private function viewer(): User
     {

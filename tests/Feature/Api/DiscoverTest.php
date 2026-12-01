@@ -7,6 +7,7 @@ use App\Enums\Gender;
 use App\Enums\Language;
 use App\Enums\Purpose;
 use App\Enums\Qualification;
+use App\Http\Resources\MemberCardResource;
 use App\Models\Block;
 use App\Models\Interest;
 use App\Models\Photo;
@@ -104,6 +105,37 @@ class DiscoverTest extends TestCase
         $this->discover($viewer)
             ->assertConflict()
             ->assertExactJson(['message' => 'Finish your profile to see matches.']);
+    }
+
+    public function test_unfinished_viewer_gets_409_before_validation(): void
+    {
+        $viewer = User::factory()->unfinished()->create();
+
+        $this->discover($viewer, ['per_page' => 99])
+            ->assertConflict()
+            ->assertExactJson(['message' => 'Finish your profile to see matches.']);
+    }
+
+    public function test_card_omits_match_and_photos_when_not_prepared(): void
+    {
+        $card = (new MemberCardResource(User::factory()->create()))->resolve(request());
+
+        $this->assertArrayNotHasKey('match', $card);
+        $this->assertArrayNotHasKey('photos', $card);
+    }
+
+    public function test_equal_scores_keep_recency_order(): void
+    {
+        config(['matching.boosts.recently_active' => 0]);
+        $viewer = $this->viewer();
+        $never = $this->candidate();
+        $twoDays = $this->candidate(['last_active_at' => now()->subDays(2)]);
+        $oneDay = $this->candidate(['last_active_at' => now()->subDay()]);
+
+        $response = $this->discover($viewer)->assertOk();
+
+        $this->assertCount(1, array_unique($response->json('data.*.match')));
+        $this->assertSame([$oneDay->id, $twoDays->id, $never->id], $response->json('data.*.id'));
     }
 
     public function test_returns_ranked_cards(): void

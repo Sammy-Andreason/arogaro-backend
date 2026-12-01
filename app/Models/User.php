@@ -26,6 +26,7 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\HasApiTokens;
+use LogicException;
 
 /**
  * An AroGaro member: someone who signs in to the mobile app with their phone.
@@ -197,12 +198,16 @@ class User extends Authenticatable
     }
 
     /**
-     * Stage 1 of the deck: the members this viewer may be shown. Assumes an onboarded viewer. Every preference must
+     * Stage 1 of the deck: the members this viewer may be shown. Throws for a viewer who is not onboarded. Every preference must
      * match both ways, and nobody the viewer already swiped on or has a block with (either way) appears.
      */
     #[Scope]
     protected function inDeckOf(Builder $query, User $viewer): void
     {
+        if (! $viewer->isOnboarded()) {
+            throw new LogicException('The deck needs an onboarded viewer.');
+        }
+
         $viewerAge = $viewer->age;
         $viewerGenderColumn = $viewer->gender->interestColumn();
 
@@ -304,7 +309,7 @@ class User extends Authenticatable
 
     /**
      * This member's deck, best match first: the `matching.candidate_pool` most recently active members who pass
-     * {@see inDeckOf()} (never-active last), each with its `match` score set. The ranking is recomputed on every call.
+     * {@see inDeckOf()} (never-active last), each with its `match_score` attribute set. The ranking is recomputed on every call.
      *
      * @param  array<string, int>  $weights  points per signal, as returned by `Setting::matchWeights()`
      * @return Collection<int, User>
@@ -320,8 +325,8 @@ class User extends Authenticatable
             ->limit(config('matching.candidate_pool'))
             ->with('interests')
             ->get()
-            ->each(fn (User $candidate) => $candidate->setAttribute('match', $this->matchScoreFor($candidate, $weights)))
-            ->sortByDesc('match')
+            ->each(fn (User $candidate) => $candidate->setAttribute('match_score', $this->matchScoreFor($candidate, $weights)))
+            ->sortByDesc('match_score')
             ->values();
     }
 
