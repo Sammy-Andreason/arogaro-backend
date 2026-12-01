@@ -104,6 +104,16 @@ class User extends Authenticatable
     }
 
     /**
+     * Photos that passed moderation, in display order. Only these are shown to other members.
+     *
+     * @return HasMany<Photo, $this>
+     */
+    public function approvedPhotos(): HasMany
+    {
+        return $this->photos()->where('status', PhotoStatus::Approved);
+    }
+
+    /**
      * The approved photo with the lowest position, shown on cards and lists.
      *
      * @return HasOne<Photo, $this>
@@ -183,6 +193,31 @@ class User extends Authenticatable
     protected function discoverable(Builder $query): void
     {
         $query->where('status', AccountStatus::Active)->whereNotNull('onboarded_at');
+    }
+
+    /**
+     * Stage 1 of the deck: the members this viewer may be shown. Assumes an onboarded viewer. Every preference must
+     * match both ways, and nobody the viewer already swiped on or has a block with (either way) appears.
+     */
+    #[Scope]
+    protected function inDeckOf(Builder $query, User $viewer): void
+    {
+        $viewerAge = $viewer->age;
+        $viewerGenderColumn = $viewer->gender->interestColumn();
+
+        $query->discoverable()
+            ->whereKeyNot($viewer->id)
+            ->whereHas('photos', fn (Builder $photos) => $photos->where('status', PhotoStatus::Approved))
+            ->whereIn('gender', array_map(fn (Gender $gender): string => $gender->value, $viewer->interestedInGenders()))
+            ->where($viewerGenderColumn, true)
+            ->where('birthday', '<=', today()->subYearsNoOverflow($viewer->preferred_age_min))
+            ->where('birthday', '>', today()->subYearsNoOverflow($viewer->preferred_age_max + 1))
+            ->where('preferred_age_min', '<=', $viewerAge)
+            ->where('preferred_age_max', '>=', $viewerAge)
+            ->whereIn('home_dzongkhag', ($viewer->preferred_dzongkhags ?? collect())->map(fn (Dzongkhag $dzongkhag): string => $dzongkhag->value)->all())
+            ->whereDoesntHave('swipesReceived', fn (Builder $swipes) => $swipes->where('swiper_id', $viewer->id))
+            ->whereDoesntHave('blocksReceived', fn (Builder $blocks) => $blocks->where('blocker_id', $viewer->id))
+            ->whereDoesntHave('blocksGiven', fn (Builder $blocks) => $blocks->where('blocked_id', $viewer->id));
     }
 
     /**
