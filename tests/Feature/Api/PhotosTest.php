@@ -243,6 +243,16 @@ class PhotosTest extends TestCase
     /**
      * @param  Closure(): ?UploadedFile  $makeFile
      */
+    public function test_non_image_upload_gets_a_single_error(): void
+    {
+        $member = User::factory()->create();
+
+        $response = $this->upload($member, UploadedFile::fake()->create('a.pdf', 10, 'application/pdf'))
+            ->assertUnprocessable();
+
+        $this->assertCount(1, $response->json('errors.photo'));
+    }
+
     #[DataProvider('invalidUploads')]
     public function test_rejects_invalid_uploads(Closure $makeFile): void
     {

@@ -134,6 +134,19 @@ class UpdateProfileTest extends TestCase
     /**
      * @param  array<string, mixed>  $payload
      */
+    public function test_messages_are_written_for_members(): void
+    {
+        $member = User::factory()->create();
+
+        $this->withToken($this->tokenFor($member))
+            ->putJson(route('me.update'), ['birthday' => now()->subYears(17)->toDateString(), 'interested_in' => []])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors([
+                'birthday' => 'You must be at least 18 to use AroGaro.',
+                'interested_in' => "Choose at least one gender you'd like to meet.",
+            ]);
+    }
+
     #[DataProvider('invalidPayloads')]
     public function test_rejects_invalid_values(array $payload, string $errorKey): void
     {

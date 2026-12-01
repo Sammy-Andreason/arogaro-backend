@@ -38,11 +38,11 @@ class MatchWeights extends Page
      * @var array<string, array{label: string, rule: string}>
      */
     private const array SIGNALS = [
-        'purpose' => ['label' => 'Same purpose', 'rule' => 'Full points if identical. Half if one is "Open to chat". Otherwise 0.'],
+        'purpose' => ['label' => 'Same purpose', 'rule' => 'Full points if identical. Half if they differ and one is "Open to chat". Otherwise 0.'],
         'interests' => ['label' => 'Shared interests', 'rule' => 'Jaccard overlap: shared ÷ combined.'],
         'language' => ['label' => 'Shared language', 'rule' => 'Full points if at least one language in common.'],
         'dzongkhag' => ['label' => 'Same dzongkhag', 'rule' => 'Full points if both have the same home dzongkhag.'],
-        'age' => ['label' => 'Age fit', 'rule' => "Full points near the middle of A's range, tapering to the edges."],
+        'age' => ['label' => 'Age fit', 'rule' => 'Full points at the middle of the member\'s preferred age range, half points at either edge.'],
         'qualification' => ['label' => 'Qualification', 'rule' => 'Full points if the same, half if one level apart.'],
     ];
 

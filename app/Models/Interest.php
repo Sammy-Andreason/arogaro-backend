@@ -4,15 +4,27 @@ namespace App\Models;
 
 use Database\Factories\InterestFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Support\Str;
 
 #[Fillable(['name'])]
 class Interest extends Model
 {
     /** @use HasFactory<InterestFactory> */
     use HasFactory;
+
+    /**
+     * Names are stored with surrounding and repeated spaces removed.
+     *
+     * @return Attribute<string, string>
+     */
+    protected function name(): Attribute
+    {
+        return Attribute::set(fn (string $value): string => Str::squish($value));
+    }
 
     /**
      * @return BelongsToMany<User, $this>

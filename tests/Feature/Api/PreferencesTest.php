@@ -75,6 +75,19 @@ class PreferencesTest extends TestCase
     /**
      * @param  array<string, mixed>  $payload
      */
+    public function test_messages_are_written_for_members(): void
+    {
+        $member = User::factory()->create();
+
+        $this->withToken($this->tokenFor($member))
+            ->putJson(route('me.preferences.update'), ['age_min' => 30, 'age_max' => 25, 'dzongkhags' => []])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors([
+                'age_max' => "The oldest age can't be lower than the youngest.",
+                'dzongkhags' => 'Choose at least one dzongkhag.',
+            ]);
+    }
+
     #[DataProvider('invalidPreferences')]
     public function test_rejects_invalid_preferences(array $payload, string $errorKey): void
     {

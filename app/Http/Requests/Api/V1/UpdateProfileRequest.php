@@ -44,4 +44,31 @@ class UpdateProfileRequest extends FormRequest
             'bio' => ['sometimes', 'nullable', 'string', 'max:'.config('profile.bio_max_length')],
         ];
     }
+
+    /**
+     * Messages the app can show as they are.
+     *
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'birthday.before_or_equal' => 'You must be at least '.config('profile.minimum_age').' to use AroGaro.',
+            'birthday.after' => 'Enter your real birthday.',
+            'birthday.date_format' => 'Enter your birthday as YYYY-MM-DD.',
+            'interested_in.required' => 'Choose at least one gender you\'d like to meet.',
+            'interested_in.min' => 'Choose at least one gender you\'d like to meet.',
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function attributes(): array
+    {
+        return [
+            'home_dzongkhag' => 'home dzongkhag',
+            'interested_in' => 'who you\'d like to meet',
+        ];
+    }
 }

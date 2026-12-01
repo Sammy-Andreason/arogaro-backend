@@ -18,6 +18,7 @@ class StorePhotoRequest extends FormRequest
 
         return [
             'photo' => [
+                'bail',
                 'required',
                 'file',
                 'mimes:jpg,jpeg,png,webp',
