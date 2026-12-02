@@ -37,6 +37,9 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('photo-uploads', fn (Request $request): Limit => Limit::perMinute(config('profile.photo_uploads_per_minute'))
             ->by('photo-upload:'.($request->user()?->id ?: $request->ip())));
+
+        RateLimiter::for('reports', fn (Request $request): Limit => Limit::perHour(config('safety.reports_per_hour'))
+            ->by('reports:'.($request->user()?->id ?: $request->ip())));
     }
 
     /**

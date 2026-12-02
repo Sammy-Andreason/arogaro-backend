@@ -70,6 +70,22 @@ class SwipesTest extends TestCase
         return $this->withToken($this->tokenFor($member))->postJson(route('swipes.store'), $payload);
     }
 
+    public function test_cannot_swipe_on_blocked_member_in_either_direction(): void
+    {
+        $viewer = $this->viewer();
+        $candidate = $this->candidate();
+        $this->assertTrue(User::query()->inDeckOf($viewer)->whereKey($candidate->id)->exists());
+
+        $viewer->block($candidate->id);
+
+        foreach ([[$viewer, $candidate], [$candidate, $viewer]] as [$swiper, $target]) {
+            $this->swipe($swiper, ['target_id' => $target->id, 'action' => 'like'])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['target_id' => "This member isn't available."]);
+        }
+        $this->assertDatabaseCount('swipes', 0);
+    }
+
     public function test_requires_token(): void
     {
         $this->postJson(route('swipes.store'), ['target_id' => 1, 'action' => 'like'])->assertUnauthorized();

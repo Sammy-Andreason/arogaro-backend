@@ -3,12 +3,14 @@
 use App\Http\Controllers\Api\V1\Auth\LogoutController;
 use App\Http\Controllers\Api\V1\Auth\RequestOtpController;
 use App\Http\Controllers\Api\V1\Auth\VerifyOtpController;
+use App\Http\Controllers\Api\V1\BlockController;
 use App\Http\Controllers\Api\V1\DiscoverController;
 use App\Http\Controllers\Api\V1\InterestController;
 use App\Http\Controllers\Api\V1\MatchController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\PhotoController;
 use App\Http\Controllers\Api\V1\PreferencesController;
+use App\Http\Controllers\Api\V1\ReportController;
 use App\Http\Controllers\Api\V1\SwipeController;
 use App\Http\Middleware\EnsureMemberIsActive;
 use App\Http\Middleware\EnsureMemberIsOnboarded;
@@ -31,8 +33,12 @@ Route::middleware(['auth:sanctum', EnsureMemberIsActive::class, 'throttle:60,1',
     Route::post('me/photos', [PhotoController::class, 'store'])->middleware('throttle:photo-uploads')->name('me.photos.store');
     Route::delete('me/photos/{photo}', [PhotoController::class, 'destroy'])->where('photo', '[0-9]{1,18}')->name('me.photos.destroy');
     Route::get('interests', [InterestController::class, 'index'])->name('interests.index');
-    Route::get('discover', DiscoverController::class)->middleware(EnsureMemberIsOnboarded::class)->name('discover');
-    Route::post('swipes', SwipeController::class)->middleware(EnsureMemberIsOnboarded::class)->name('swipes.store');
+    Route::middleware(EnsureMemberIsOnboarded::class)->group(function () {
+        Route::get('discover', DiscoverController::class)->name('discover');
+        Route::post('swipes', SwipeController::class)->name('swipes.store');
+        Route::post('blocks', BlockController::class)->name('blocks.store');
+        Route::post('reports', ReportController::class)->middleware('throttle:reports')->name('reports.store');
+    });
     Route::get('matches', MatchController::class)->name('matches.index');
     Route::post('auth/logout', LogoutController::class)->name('auth.logout');
 });

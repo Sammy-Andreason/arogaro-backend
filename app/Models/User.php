@@ -9,6 +9,7 @@ use App\Enums\Language;
 use App\Enums\PhotoStatus;
 use App\Enums\Purpose;
 use App\Enums\Qualification;
+use App\Enums\ReportReason;
 use App\Enums\SwipeAction;
 use App\Enums\ZodiacSign;
 use Database\Factories\UserFactory;
@@ -252,12 +253,7 @@ class User extends Authenticatable
         $this->ensureInDeck($targetId);
 
         return DB::transaction(function () use ($targetId, $action): array {
-            $members = static::whereKey([$this->id, $targetId])->orderBy('id')->lockForUpdate()->get();
-
-            if ($members->count() < 2) {
-                throw $this->unavailableTarget();
-            }
-
+            $members = $this->lockPairWith($targetId, 'target_id');
             $target = $members->find($targetId);
             $existing = $this->swipesGiven()->where('target_id', $targetId)->first();
 
@@ -288,6 +284,82 @@ class User extends Authenticatable
     }
 
     /**
+     * Hide a member from this member, and this member from them: both disappear from each other's deck and matches
+     * (see {@see inDeckOf()} and {@see UserMatch::visibleTo()}); nothing is deleted. Blocking again returns the stored
+     * block. Any existing member can be blocked, whatever their status or visibility.
+     *
+     * @throws ValidationException when the member is this member or does not exist
+     */
+    public function block(int $memberId): Block
+    {
+        if ($memberId === $this->id) {
+            throw ValidationException::withMessages(['member_id' => "You can't block yourself."]);
+        }
+
+        return DB::transaction(function () use ($memberId): Block {
+            $this->lockPairWith($memberId);
+
+            return $this->recordBlock($memberId);
+        }, 3);
+    }
+
+    /**
+     * Store the block, or return the existing one. The caller holds the pair lock inside its transaction.
+     */
+    private function recordBlock(int $memberId): Block
+    {
+        return $this->blocksGiven()->firstOrCreate(['blocked_id' => $memberId]);
+    }
+
+    /**
+     * File a report about a member, optionally blocking them in the same transaction. While this member has an open
+     * report on that member with the same reason, that report is returned (check `wasRecentlyCreated`) and nothing is
+     * written, so staff see no duplicates; a different reason, or a resolved earlier report, creates a new one. Any
+     * existing member can be reported, whatever their status or visibility.
+     *
+     * @throws ValidationException when the member is this member or does not exist
+     */
+    public function report(int $memberId, ReportReason $reason, ?string $details, bool $alsoBlock = false): Report
+    {
+        if ($memberId === $this->id) {
+            throw ValidationException::withMessages(['member_id' => "You can't report yourself."]);
+        }
+
+        return DB::transaction(function () use ($memberId, $reason, $details, $alsoBlock): Report {
+            $this->lockPairWith($memberId);
+
+            $report = $this->reportsFiled()->open()->where('reported_id', $memberId)->where('reason', $reason)->first()
+                ?? $this->reportsFiled()->create(['reported_id' => $memberId, 'reason' => $reason, 'details' => $details]);
+
+            if ($alsoBlock) {
+                $this->recordBlock($memberId);
+            }
+
+            return $report;
+        }, 3);
+    }
+
+    /**
+     * Lock this member's row and another member's row, in id order (the same order for every writer, so pairs
+     * serialise without deadlocking). Must be called inside a transaction; SQLite ignores the lock.
+     *
+     * @param  string  $field  the request field a missing member is reported on
+     * @return Collection<int, User>
+     *
+     * @throws ValidationException when the other member does not exist
+     */
+    private function lockPairWith(int $memberId, string $field = 'member_id'): Collection
+    {
+        $members = static::whereKey([$this->id, $memberId])->orderBy('id')->lockForUpdate()->get();
+
+        if ($members->count() < 2) {
+            throw $this->unavailableMember($field);
+        }
+
+        return $members;
+    }
+
+    /**
      * @return array{swipe: Swipe, match: ?UserMatch, created: false, target: User}
      */
     private function repeatedSwipe(Swipe $swipe, User $target): array
@@ -308,13 +380,13 @@ class User extends Authenticatable
     private function ensureInDeck(int $targetId): void
     {
         if (! static::query()->inDeckOf($this)->whereKey($targetId)->exists()) {
-            throw $this->unavailableTarget();
+            throw $this->unavailableMember('target_id');
         }
     }
 
-    private function unavailableTarget(): ValidationException
+    private function unavailableMember(string $field): ValidationException
     {
-        return ValidationException::withMessages(['target_id' => "This member isn't available."]);
+        return ValidationException::withMessages([$field => "This member isn't available."]);
     }
 
     /**
@@ -519,6 +591,14 @@ class User extends Authenticatable
     public function languageValues(): array
     {
         return $this->languages?->pluck('value')->all() ?? [];
+    }
+
+    /**
+     * Whether this member has blocked the given member.
+     */
+    public function hasBlocked(int $memberId): bool
+    {
+        return $this->blocksGiven()->where('blocked_id', $memberId)->exists();
     }
 
     public function isVerified(): bool
