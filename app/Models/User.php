@@ -13,6 +13,7 @@ use App\Enums\Qualification;
 use App\Enums\ReportReason;
 use App\Enums\SwipeAction;
 use App\Enums\ZodiacSign;
+use App\Events\MessageSent;
 use App\Exceptions\ConversationUnavailable;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -363,6 +364,8 @@ class User extends Authenticatable
      * The insert is not wrapped in a transaction: a unique violation inside one aborts it on Postgres, and the
      * re-read of the first message would then fail.
      *
+     * A new message is broadcast to the recipient with {@see MessageSent}; a `clientId` repeat is not broadcast again.
+     *
      * @throws ConversationUnavailable when the match is not visible to this member
      * @throws InvalidArgumentException when the content the type needs is missing
      * @throws ValidationException when the image cannot be read or is too large, or the `clientId` was already used for
@@ -386,6 +389,10 @@ class User extends Authenticatable
 
         if ($message->match_id !== $match->id) {
             throw ValidationException::withMessages(['client_id' => 'This message was already sent in another conversation.']);
+        }
+
+        if ($message->wasRecentlyCreated) {
+            MessageSent::dispatch($message->setRelation('match', $match));
         }
 
         return $message;

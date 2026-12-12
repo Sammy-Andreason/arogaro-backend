@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\AccountStatus;
+use App\Events\MessagesRead;
 use App\Http\Resources\MatchResource;
 use Carbon\CarbonInterface;
 use Database\Factories\UserMatchFactory;
@@ -124,14 +125,24 @@ class UserMatch extends Model
      * Mark the messages a member has received in this match as read, up to and including a message id. Messages that
      * arrive after that id stay unread, so nothing is marked read before the member has seen it.
      *
+     * When any message changed, the sender is told with {@see MessagesRead}.
+     *
      * @return int how many messages were marked read
      */
     public function markReadBy(User $reader, int $upTo, ?CarbonInterface $at = null): int
     {
-        return $this->messages()
+        $at ??= now();
+
+        $marked = $this->messages()
             ->unreadFor($reader)
             ->where('id', '<=', $upTo)
-            ->update(['read_at' => $at ?? now()]);
+            ->update(['read_at' => $at]);
+
+        if ($marked > 0) {
+            MessagesRead::dispatch($this, $reader, $upTo, $at);
+        }
+
+        return $marked;
     }
 
     #[Scope]
@@ -182,5 +193,13 @@ class UserMatch extends Model
     public function otherUser(User $user): User
     {
         return $this->user_one_id === $user->id ? $this->userTwo : $this->userOne;
+    }
+
+    /**
+     * The id of the member on the other side of the match from the given member, without loading either.
+     */
+    public function otherMemberId(int $memberId): int
+    {
+        return $this->user_one_id === $memberId ? $this->user_two_id : $this->user_one_id;
     }
 }

@@ -16,6 +16,10 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
+    ->withBroadcasting(__DIR__.'/../routes/channels.php', [
+        'prefix' => 'api/v1',
+        'middleware' => ['api', 'auth:sanctum', EnsureMemberIsActive::class],
+    ])
     ->withMiddleware(function (Middleware $middleware): void {
         // Refuse locked-out and unfinished members before route bindings run, so they get 403 / 409, not a binding's 404.
         $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: EnsureMemberIsActive::class);
