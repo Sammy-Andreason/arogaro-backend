@@ -38,12 +38,8 @@ class MessageController extends Controller
             $conversation,
             $type,
             $request->validated('body'),
-            match ($type) {
-                MessageType::Image => $request->file('image'),
-                MessageType::Voice => $request->file('voice'),
-                MessageType::Text => null,
-            },
-            $type === MessageType::Voice ? $request->integer('duration') : null,
+            $request->file($type->value),
+            $request->integer('duration') ?: null,
             $request->validated('client_id'),
         );
 

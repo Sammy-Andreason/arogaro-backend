@@ -114,6 +114,7 @@ class Photo extends Model
             config('profile.photo_stored_max_side'),
             config('profile.photo_jpeg_quality'),
             'photo',
+            config('profile.photo_max_side') ** 2,
         ))) {
             throw new RuntimeException('The photo could not be stored.');
         }

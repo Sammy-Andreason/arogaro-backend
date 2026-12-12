@@ -54,18 +54,7 @@ class PhotosTest extends TestCase
         imagefill($image, 0, 0, imagecolorallocate($image, 255, 255, 255));
         imagefilledrectangle($image, 0, 0, 99, 99, imagecolorallocate($image, 255, 0, 0));
 
-        ob_start();
-        imagejpeg($image, null, 95);
-        $jpeg = ob_get_clean();
-
-        $tiff = 'II'.pack('v', 42).pack('V', 8)
-            .pack('v', 1)
-            .pack('v', 0x0112).pack('v', 3).pack('V', 1).pack('v', $orientation).pack('v', 0)
-            .pack('V', 0);
-        $payload = "Exif\0\0".$tiff;
-        $app1 = "\xFF\xE1".pack('n', strlen($payload) + 2).$payload;
-
-        return substr($jpeg, 0, 2).$app1.substr($jpeg, 2);
+        return $this->jpegWithExif(pack('v', 0x0112).pack('v', 3).pack('V', 1).pack('v', $orientation).pack('v', 0), image: $image);
     }
 
     private function pngBytes(int $width, int $height, bool $transparent = false): string

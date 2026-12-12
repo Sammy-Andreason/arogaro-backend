@@ -50,7 +50,7 @@ Route::middleware(['auth:sanctum', EnsureMemberIsActive::class, 'throttle:60,1',
                 Route::post('matches/{conversation}/read', ReadConversationController::class)->name('matches.read');
                 Route::get('matches/{conversation}/messages/{message}/media', MessageMediaController::class)->name('matches.messages.media');
             });
-            Route::post('matches/{conversation}/messages', [MessageController::class, 'store'])->middleware(['throttle:chat-media', 'throttle:messages'])->name('matches.messages.store');
+            Route::post('matches/{conversation}/messages', [MessageController::class, 'store'])->middleware('throttle:messages')->name('matches.messages.store');
         });
     });
     Route::get('matches', MatchController::class)->name('matches.index');

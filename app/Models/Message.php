@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\MessageType;
 use App\Support\ImageReencoder;
 use Database\Factories\MessageFactory;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
@@ -21,7 +22,7 @@ use RuntimeException;
  * One message in the conversation of a match: text, an image or a voice note.
  *
  * The sender is the acting member, so it is not mass assignable: send through {@see User::sendMessage()}. Image and
- * voice files live on the private `local` disk under `chat/{matchId}/` and are served only by
+ * voice files live on the private {@see Message::mediaDisk()} under `chat/{matchId}/` and are served only by
  * `matches.messages.media`.
  */
 #[Fillable(['match_id', 'type', 'body', 'media_path', 'duration', 'client_id'])]
@@ -80,39 +81,84 @@ class Message extends Model
     }
 
     /**
-     * The `Content-Type` the media is served with: JPEG for images (they are re-encoded), MP4 audio for voice notes
-     * whatever container brand the recorder wrote.
+     * The private disk that holds message images and voice notes.
      */
-    public function mediaContentType(): ?string
+    public static function mediaDisk(): Filesystem
     {
-        return match ($this->type) {
-            MessageType::Image => 'image/jpeg',
-            MessageType::Voice => 'audio/mp4',
-            MessageType::Text => null,
-        };
+        return Storage::disk('local');
     }
 
     /**
-     * Store an image (re-encoded as a metadata-free JPEG) or a voice note (as uploaded) for a message in the match, and
-     * return its path on the `local` disk.
+     * Insert the sender's message in the match, storing its image (re-encoded as a metadata-free JPEG) or voice note
+     * first. A repeated `clientId` returns the sender's first message with `wasRecentlyCreated` false: a retry that
+     * carries a file finds it before anything is stored, and one that loses the insert race has its new file deleted, so
+     * no file outlives its row. The caller checks the returned message's match.
      *
-     * @throws ValidationException When the image cannot be decoded.
+     * @throws ValidationException When the image cannot be read or is too large.
      */
-    public static function storeMedia(UserMatch $match, MessageType $type, UploadedFile $file): string
+    public static function createWithMedia(
+        User $sender,
+        UserMatch $match,
+        MessageType $type,
+        ?string $body,
+        ?UploadedFile $file,
+        ?int $duration,
+        ?string $clientId,
+    ): self {
+        if ($file !== null && $clientId !== null) {
+            $earlier = $sender->messagesSent()->where('client_id', $clientId)->first();
+
+            if ($earlier !== null) {
+                return $earlier;
+            }
+        }
+
+        $mediaPath = $type->hasMedia() ? self::storeMedia($match, $type, $file) : null;
+        $message = null;
+
+        try {
+            $message = $sender->messagesSent()->createOrFirst(['client_id' => $clientId], [
+                'match_id' => $match->id,
+                'type' => $type,
+                'body' => $type->hasMedia() ? null : $body,
+                'media_path' => $mediaPath,
+                'duration' => $type === MessageType::Voice ? $duration : null,
+            ]);
+        } finally {
+            if ($mediaPath !== null && ! $message?->wasRecentlyCreated) {
+                self::mediaDisk()->delete($mediaPath);
+            }
+        }
+
+        return $message;
+    }
+
+    /**
+     * Store an image (re-encoded) or a voice note (streamed as uploaded) for a message in the match, and return its path
+     * on the media disk.
+     *
+     * @throws ValidationException When the image cannot be read or is too large.
+     */
+    private static function storeMedia(UserMatch $match, MessageType $type, UploadedFile $file): string
     {
-        [$contents, $extension] = match ($type) {
-            MessageType::Image => [ImageReencoder::toJpeg($file, config('chat.image_stored_max_side'), config('chat.image_jpeg_quality')), 'jpg'],
-            MessageType::Voice => [$file->get(), 'm4a'],
-            MessageType::Text => throw new RuntimeException('A text message has no media.'),
-        };
+        $directory = "chat/{$match->id}";
+        $name = Str::uuid().'.'.$type->extension();
 
-        $path = "chat/{$match->id}/".Str::uuid().".{$extension}";
+        $stored = $type === MessageType::Image
+            ? self::mediaDisk()->put("{$directory}/{$name}", ImageReencoder::toJpeg(
+                $file,
+                config('chat.image_stored_max_side'),
+                config('chat.image_jpeg_quality'),
+                $type->value,
+                config('chat.image_max_side') ** 2,
+            ))
+            : self::mediaDisk()->putFileAs($directory, $file, $name) !== false;
 
-        if (! Storage::disk('local')->put($path, $contents)) {
+        if (! $stored) {
             throw new RuntimeException('The message media could not be stored.');
         }
 
-        return $path;
+        return "{$directory}/{$name}";
     }
 
     /**
@@ -121,6 +167,6 @@ class Message extends Model
      */
     public static function deleteMediaFor(UserMatch $match): void
     {
-        Storage::disk('local')->deleteDirectory("chat/{$match->id}");
+        self::mediaDisk()->deleteDirectory("chat/{$match->id}");
     }
 }

@@ -39,12 +39,15 @@ return [
     | Images
     |--------------------------------------------------------------------------
     |
-    | The largest upload accepted, and how images are stored: re-encoded to
-    | JPEG at this quality with the longest side at most this many pixels.
+    | The largest upload accepted (in kilobytes and in pixels a side, as for
+    | profile photos), and how images are stored: re-encoded to JPEG at this
+    | quality with the longest side at most this many pixels.
     |
     */
 
     'image_max_kilobytes' => 8192,
+
+    'image_max_side' => 4096,
 
     'image_stored_max_side' => 1600,
 

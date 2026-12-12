@@ -30,11 +30,10 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 use Laravel\Sanctum\HasApiTokens;
 use LogicException;
-use Throwable;
 
 /**
  * An AroGaro member: someone who signs in to the mobile app with their phone.
@@ -355,18 +354,19 @@ class User extends Authenticatable
     /**
      * Send a message to the other member of a match. A repeated `clientId` (a retry) returns the message stored the
      * first time, with `wasRecentlyCreated` false, and writes nothing. Without a `clientId` every call inserts, because
-     * null never collides in the unique index.
+     * null never collides in the unique index. Storing the file and the insert are {@see Message::createWithMedia()}.
      *
-     * Text needs a body; an image needs a file; a voice note needs a file and a duration. Only text keeps a body and only
-     * a voice note keeps a duration. The file is stored before the insert and deleted again when the insert fails or
-     * finds an earlier message with the same `clientId`, so no file outlives its row.
+     * Text needs a body; an image needs a file; a voice note needs a file and a duration of 1 to `chat.voice_max_seconds`
+     * seconds. The request validates these for members first, so a miss here is a programming error. Only text keeps a
+     * body and only a voice note keeps a duration.
      *
      * The insert is not wrapped in a transaction: a unique violation inside one aborts it on Postgres, and the
      * re-read of the first message would then fail.
      *
      * @throws ConversationUnavailable when the match is not visible to this member
-     * @throws ValidationException when the content the type needs is missing, the image cannot be read, or the
-     *                             `clientId` was already used for a message in another match
+     * @throws InvalidArgumentException when the content the type needs is missing
+     * @throws ValidationException when the image cannot be read or is too large, or the `clientId` was already used for
+     *                             a message in another match
      */
     public function sendMessage(
         UserMatch $match,
@@ -382,25 +382,7 @@ class User extends Authenticatable
 
         $this->ensureMessageHasContent($type, $body, $file, $duration);
 
-        $mediaPath = $type === MessageType::Text ? null : Message::storeMedia($match, $type, $file);
-
-        try {
-            $message = $this->messagesSent()->createOrFirst(['client_id' => $clientId], [
-                'match_id' => $match->id,
-                'type' => $type,
-                'body' => $type === MessageType::Text ? $body : null,
-                'media_path' => $mediaPath,
-                'duration' => $type === MessageType::Voice ? $duration : null,
-            ]);
-        } catch (Throwable $exception) {
-            $this->deleteUnusedMedia($mediaPath);
-
-            throw $exception;
-        }
-
-        if (! $message->wasRecentlyCreated) {
-            $this->deleteUnusedMedia($mediaPath);
-        }
+        $message = Message::createWithMedia($this, $match, $type, $body, $file, $duration, $clientId);
 
         if ($message->match_id !== $match->id) {
             throw ValidationException::withMessages(['client_id' => 'This message was already sent in another conversation.']);
@@ -410,28 +392,19 @@ class User extends Authenticatable
     }
 
     /**
-     * @throws ValidationException when the type's body, file or duration is missing
+     * @throws InvalidArgumentException when the type's body, file or duration is missing, or a voice duration is out of
+     *                                  range
      */
     private function ensureMessageHasContent(MessageType $type, ?string $body, ?UploadedFile $file, ?int $duration): void
     {
-        $missing = match ($type) {
-            MessageType::Text => $body === null || trim($body) === '' ? ['body' => 'Write a message first.'] : [],
-            MessageType::Image => $file === null ? ['image' => 'Choose a photo to send.'] : [],
-            MessageType::Voice => array_filter([
-                'voice' => $file === null ? 'Record a voice note first.' : null,
-                'duration' => $duration === null ? 'Record a voice note first.' : null,
-            ]),
+        $hasContent = match ($type) {
+            MessageType::Text => $body !== null && trim($body) !== '',
+            MessageType::Image => $file !== null,
+            MessageType::Voice => $file !== null && $duration !== null && $duration >= 1 && $duration <= config('chat.voice_max_seconds'),
         };
 
-        if ($missing !== []) {
-            throw ValidationException::withMessages($missing);
-        }
-    }
-
-    private function deleteUnusedMedia(?string $path): void
-    {
-        if ($path !== null) {
-            Storage::disk('local')->delete($path);
+        if (! $hasContent) {
+            throw new InvalidArgumentException("The {$type->value} message is missing its content.");
         }
     }
 

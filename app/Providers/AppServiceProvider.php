@@ -51,15 +51,12 @@ class AppServiceProvider extends ServiceProvider
             Limit::perHour(config('safety.reports_per_hour')),
         ));
 
-        RateLimiter::for('messages', fn (Request $request): Limit => $this->perMember(
-            $request,
-            'messages',
-            Limit::perMinute(config('chat.messages_per_minute')),
-        ));
-
-        RateLimiter::for('chat-media', fn (Request $request): Limit => in_array($request->input('type'), [MessageType::Image->value, MessageType::Voice->value], true)
-            ? $this->perMember($request, 'chat-media', Limit::perMinute(config('chat.media_messages_per_minute')))
-            : Limit::none());
+        RateLimiter::for('messages', fn (Request $request): array => array_filter([
+            $this->perMember($request, 'messages', Limit::perMinute(config('chat.messages_per_minute'))),
+            is_string($type = $request->input('type')) && MessageType::tryFrom($type)?->hasMedia()
+                ? $this->perMember($request, 'chat-media', Limit::perMinute(config('chat.media_messages_per_minute')))
+                : null,
+        ]));
 
         RateLimiter::for('chat-reads', fn (Request $request): Limit => $this->perMember(
             $request,

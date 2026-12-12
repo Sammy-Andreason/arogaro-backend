@@ -42,6 +42,14 @@ class MessageMediaTest extends TestCase
         $this->match = UserMatch::between($this->sender, $this->recipient);
     }
 
+    protected function tearDown(): void
+    {
+        array_map(fclose(...), $this->temporaryFiles);
+        $this->temporaryFiles = [];
+
+        parent::tearDown();
+    }
+
     /**
      * Post a multipart message as the member.
      *
@@ -68,14 +76,14 @@ class MessageMediaTest extends TestCase
             ->get(route('matches.messages.media', [$match ?? $this->match, $message]));
     }
 
-    private function image(int $width = 800, int $height = 600): UploadedFile
+    private function image(int $width = 16, int $height = 16): UploadedFile
     {
         return UploadedFile::fake()->image('photo.jpg', $width, $height);
     }
 
     private function voiceNote(string $fixture = 'voice-note.m4a'): UploadedFile
     {
-        return $this->upload('note.m4a', file_get_contents(base_path("tests/Fixtures/{$fixture}")));
+        return $this->upload('note.m4a', file_get_contents($this->fixture($fixture)));
     }
 
     /**
@@ -92,23 +100,22 @@ class MessageMediaTest extends TestCase
     }
 
     /**
-     * An 800×600 JPEG whose Exif carries a GPS IFD with a latitude reference.
+     * A 16×16 JPEG whose Exif carries a GPS IFD with a latitude reference.
      */
     private function jpegWithGps(): string
     {
-        $image = imagecreatetruecolor(800, 600);
+        return $this->jpegWithExif(
+            pack('v', 0x8825).pack('v', 4).pack('V', 1).pack('V', 26),
+            pack('v', 1).pack('v', 0x0001).pack('v', 2).pack('V', 2)."N\0\0\0".pack('V', 0),
+        );
+    }
 
-        ob_start();
-        imagejpeg($image, null, 90);
-        $jpeg = ob_get_clean();
-
-        $tiff = 'II'.pack('v', 42).pack('V', 8)
-            .pack('v', 1).pack('v', 0x8825).pack('v', 4).pack('V', 1).pack('V', 26).pack('V', 0)
-            .pack('v', 1).pack('v', 0x0001).pack('v', 2).pack('V', 2)."N\0\0\0".pack('V', 0);
-        $payload = "Exif\0\0".$tiff;
-        $app1 = "\xFF\xE1".pack('n', strlen($payload) + 2).$payload;
-
-        return substr($jpeg, 0, 2).$app1.substr($jpeg, 2);
+    /**
+     * Send an image as the sender and return the stored message.
+     */
+    private function sendImage(?UserMatch $match = null): Message
+    {
+        return Message::find($this->send($this->sender, ['type' => 'image', 'image' => $this->image()], $match)->assertCreated()->json('data.id'));
     }
 
     /**
@@ -119,9 +126,17 @@ class MessageMediaTest extends TestCase
         return Storage::disk('local')->allFiles();
     }
 
+    private function assertNothingStored(): void
+    {
+        $this->assertDatabaseCount('messages', 0);
+        $this->assertSame([], $this->storedFiles());
+    }
+
     public function test_sends_an_image_message(): void
     {
-        $response = $this->send($this->sender, ['type' => 'image', 'image' => $this->image(3000, 2000)])->assertCreated();
+        config(['chat.image_stored_max_side' => 15]);
+
+        $response = $this->send($this->sender, ['type' => 'image', 'image' => $this->image(30, 20)])->assertCreated();
 
         $message = Message::sole();
         $response->assertJsonPath('data.type', 'image')
@@ -133,7 +148,7 @@ class MessageMediaTest extends TestCase
         $this->assertSame([$message->media_path], $this->storedFiles());
         [$width, $height, $type] = getimagesizefromstring(Storage::disk('local')->get($message->media_path));
         $this->assertSame(IMAGETYPE_JPEG, $type);
-        $this->assertSame([1600, 1067], [$width, $height]);
+        $this->assertSame([15, 10], [$width, $height]);
     }
 
     /**
@@ -155,7 +170,7 @@ class MessageMediaTest extends TestCase
 
         $message = Message::sole();
         $this->assertMatchesRegularExpression("#^chat/{$this->match->id}/[0-9a-f-]{36}\.m4a$#", $message->media_path);
-        $this->assertSame(file_get_contents(base_path("tests/Fixtures/{$fixture}")), Storage::disk('local')->get($message->media_path));
+        $this->assertSame(file_get_contents($this->fixture($fixture)), Storage::disk('local')->get($message->media_path));
     }
 
     public function test_a_non_audio_file_sent_as_voice_is_rejected(): void
@@ -164,8 +179,7 @@ class MessageMediaTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['voice' => 'Send the voice note as an M4A recording.']);
 
-        $this->assertDatabaseCount('messages', 0);
-        $this->assertSame([], $this->storedFiles());
+        $this->assertNothingStored();
     }
 
     public function test_media_fields_must_match_the_type(): void
@@ -181,18 +195,20 @@ class MessageMediaTest extends TestCase
         $this->send($this->sender, ['type' => 'voice', 'duration' => 2])
             ->assertUnprocessable()->assertJsonValidationErrors(['voice' => 'Record a voice note first.']);
 
-        $this->assertDatabaseCount('messages', 0);
-        $this->assertSame([], $this->storedFiles());
+        $this->assertNothingStored();
     }
 
     public function test_both_members_can_fetch_the_media_with_their_tokens(): void
     {
-        $image = Message::find($this->send($this->sender, ['type' => 'image', 'image' => $this->image()])->json('data.id'));
+        $image = $this->sendImage();
         $voice = Message::find($this->send($this->sender, ['type' => 'voice', 'voice' => $this->voiceNote(), 'duration' => 2])->json('data.id'));
 
         foreach ([$this->sender, $this->recipient] as $member) {
             $response = $this->fetchMedia($member, $image)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
-            $this->assertStringContainsString('private', $response->headers->get('Cache-Control'));
+            $this->assertEqualsCanonicalizing(
+                ['private', 'max-age=31536000', 'immutable'],
+                explode(', ', $response->headers->get('Cache-Control')),
+            );
             $this->assertSame(Storage::disk('local')->get($image->media_path), $response->streamedContent());
 
             $this->fetchMedia($member, $voice)->assertOk()->assertHeader('Content-Type', 'audio/mp4');
@@ -209,7 +225,7 @@ class MessageMediaTest extends TestCase
 
     public function test_media_needs_a_token_and_membership(): void
     {
-        $message = Message::find($this->send($this->sender, ['type' => 'image', 'image' => $this->image()])->json('data.id'));
+        $message = $this->sendImage();
         $outsider = User::factory()->create();
         $otherMatch = UserMatch::between($this->sender, $outsider);
         $foreign = Message::factory()->image()->for($otherMatch, 'match')->create(['sender_id' => $outsider->id]);
@@ -222,7 +238,7 @@ class MessageMediaTest extends TestCase
 
     public function test_media_is_unavailable_after_a_block(): void
     {
-        $message = Message::find($this->send($this->sender, ['type' => 'image', 'image' => $this->image()])->json('data.id'));
+        $message = $this->sendImage();
         Block::factory()->create(['blocker_id' => $this->recipient->id, 'blocked_id' => $this->sender->id]);
 
         $this->fetchMedia($this->sender, $message)->assertNotFound();
@@ -296,8 +312,7 @@ class MessageMediaTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['image' => 'Choose a JPG, PNG or WebP photo.']);
 
-        $this->assertDatabaseCount('messages', 0);
-        $this->assertSame([], $this->storedFiles());
+        $this->assertNothingStored();
     }
 
     public function test_an_oversized_image_is_rejected(): void
@@ -305,6 +320,17 @@ class MessageMediaTest extends TestCase
         $this->send($this->sender, ['type' => 'image', 'image' => $this->image()->size(9000)])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['image' => 'Photos can be up to 8 MB.']);
+    }
+
+    public function test_an_image_over_the_pixel_cap_is_rejected_and_nothing_is_stored(): void
+    {
+        config(['chat.image_max_side' => 32]);
+
+        $this->send($this->sender, ['type' => 'image', 'image' => $this->image(33, 16)])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['image' => 'Photos can be up to 32 pixels on each side.']);
+
+        $this->assertNothingStored();
     }
 
     public function test_an_oversized_voice_note_and_bad_durations_are_rejected(): void
@@ -322,8 +348,7 @@ class MessageMediaTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['duration' => 'Record a voice note first.']);
 
-        $this->assertDatabaseCount('messages', 0);
-        $this->assertSame([], $this->storedFiles());
+        $this->assertNothingStored();
     }
 
     public function test_image_exif_is_stripped(): void
@@ -341,12 +366,12 @@ class MessageMediaTest extends TestCase
     public function test_delete_media_for_removes_the_matchs_files(): void
     {
         $other = UserMatch::between($this->sender, User::factory()->create());
-        $this->send($this->sender, ['type' => 'image', 'image' => $this->image()])->assertCreated();
+        $this->sendImage();
         $this->send($this->sender, ['type' => 'voice', 'voice' => $this->voiceNote(), 'duration' => 2])->assertCreated();
-        $kept = $this->send($this->sender, ['type' => 'image', 'image' => $this->image()], $other)->assertCreated();
+        $kept = $this->sendImage($other);
 
         Message::deleteMediaFor($this->match);
 
-        $this->assertSame([Message::find($kept->json('data.id'))->media_path], $this->storedFiles());
+        $this->assertSame([$kept->media_path], $this->storedFiles());
     }
 }

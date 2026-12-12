@@ -19,32 +19,27 @@ class StoreMessageRequest extends FormRequest
     public function rules(): array
     {
         $text = MessageType::Text->value;
-        $image = MessageType::Image->value;
-        $voice = MessageType::Voice->value;
+        $maxSide = config('chat.image_max_side');
+        $onlyFor = fn (MessageType $type): array => ['bail', "prohibited_unless:type,{$type->value}", "required_if:type,{$type->value}"];
 
         return [
             'type' => ['required', Rule::enum(MessageType::class)],
             'body' => ['nullable', "prohibited_unless:type,{$text}", "required_if:type,{$text}", 'string', 'max:'.config('chat.message_max_length')],
             'image' => [
-                'bail',
-                "prohibited_unless:type,{$image}",
-                "required_if:type,{$image}",
+                ...$onlyFor(MessageType::Image),
                 'file',
                 'mimes:jpg,jpeg,png,webp',
                 'max:'.config('chat.image_max_kilobytes'),
+                "dimensions:max_width={$maxSide},max_height={$maxSide}",
             ],
             'voice' => [
-                'bail',
-                "prohibited_unless:type,{$voice}",
-                "required_if:type,{$voice}",
+                ...$onlyFor(MessageType::Voice),
                 'file',
                 'mimetypes:'.implode(',', config('chat.voice_mime_types')),
                 'max:'.config('chat.voice_max_kilobytes'),
             ],
             'duration' => [
-                'bail',
-                "prohibited_unless:type,{$voice}",
-                "required_if:type,{$voice}",
+                ...$onlyFor(MessageType::Voice),
                 'integer',
                 'min:1',
                 'max:'.config('chat.voice_max_seconds'),
@@ -64,6 +59,7 @@ class StoreMessageRequest extends FormRequest
             'image.required_if' => 'Choose a photo to send.',
             'image.mimes' => 'Choose a JPG, PNG or WebP photo.',
             'image.max' => 'Photos can be up to '.intdiv(config('chat.image_max_kilobytes'), 1024).' MB.',
+            'image.dimensions' => 'Photos can be up to '.config('chat.image_max_side').' pixels on each side.',
             'voice.required_if' => 'Record a voice note first.',
             'voice.mimetypes' => 'Send the voice note as an M4A recording.',
             'voice.max' => 'Voice notes can be up to '.intdiv(config('chat.voice_max_kilobytes'), 1024).' MB.',

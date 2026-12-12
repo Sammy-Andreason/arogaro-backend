@@ -12,6 +12,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -19,17 +20,30 @@ class MessageTest extends TestCase
 {
     use RefreshDatabase;
 
+    private User $sender;
+
+    private User $recipient;
+
+    private UserMatch $match;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Storage::fake('local');
+
+        [$this->sender, $this->recipient] = User::factory()->count(2)->create()->all();
+        $this->match = UserMatch::between($this->sender, $this->recipient);
+    }
+
     public function test_a_member_sends_a_text_message_to_their_match(): void
     {
-        [$sender, $recipient] = User::factory()->count(2)->create()->all();
-        $match = UserMatch::between($sender, $recipient);
-
-        $message = $sender->sendMessage($match, MessageType::Text, 'Kuzuzangpo la');
+        $message = $this->sender->sendMessage($this->match, MessageType::Text, 'Kuzuzangpo la');
 
         $this->assertTrue($message->wasRecentlyCreated);
         $message->refresh();
-        $this->assertSame($match->id, $message->match_id);
-        $this->assertSame($sender->id, $message->sender_id);
+        $this->assertSame($this->match->id, $message->match_id);
+        $this->assertSame($this->sender->id, $message->sender_id);
         $this->assertSame(MessageType::Text, $message->type);
         $this->assertSame('Kuzuzangpo la', $message->body);
         $this->assertNull($message->read_at);
@@ -47,12 +61,10 @@ class MessageTest extends TestCase
     #[DataProvider('blockDirections')]
     public function test_sending_to_a_match_hidden_by_a_block_fails(bool $senderBlocks): void
     {
-        [$sender, $recipient] = User::factory()->count(2)->create()->all();
-        $match = UserMatch::between($sender, $recipient);
-        [$blocker, $blocked] = $senderBlocks ? [$sender, $recipient] : [$recipient, $sender];
+        [$blocker, $blocked] = $senderBlocks ? [$this->sender, $this->recipient] : [$this->recipient, $this->sender];
         Block::factory()->create(['blocker_id' => $blocker->id, 'blocked_id' => $blocked->id]);
 
-        $this->assertThrows(fn () => $sender->sendMessage($match, MessageType::Text, 'Hello'), ConversationUnavailable::class);
+        $this->assertThrows(fn () => $this->sender->sendMessage($this->match, MessageType::Text, 'Hello'), ConversationUnavailable::class);
 
         $this->assertDatabaseCount('messages', 0);
     }
@@ -80,12 +92,10 @@ class MessageTest extends TestCase
 
     public function test_a_repeated_client_id_returns_the_first_message(): void
     {
-        [$sender, $recipient] = User::factory()->count(2)->create()->all();
-        $match = UserMatch::between($sender, $recipient);
         $clientId = fake()->uuid();
 
-        $first = $sender->sendMessage($match, MessageType::Text, 'First try', clientId: $clientId);
-        $repeat = $sender->sendMessage($match, MessageType::Text, 'Retry', clientId: $clientId);
+        $first = $this->sender->sendMessage($this->match, MessageType::Text, 'First try', clientId: $clientId);
+        $repeat = $this->sender->sendMessage($this->match, MessageType::Text, 'Retry', clientId: $clientId);
 
         $this->assertTrue($first->wasRecentlyCreated);
         $this->assertFalse($repeat->wasRecentlyCreated);
@@ -96,28 +106,24 @@ class MessageTest extends TestCase
 
     public function test_a_client_id_used_in_another_match_is_rejected(): void
     {
-        [$sender, $recipient, $other] = User::factory()->count(3)->create()->all();
-        $match = UserMatch::between($sender, $recipient);
         $clientId = fake()->uuid();
-        $sender->sendMessage(UserMatch::between($sender, $other), MessageType::Text, 'Hi', clientId: $clientId);
+        $this->sender->sendMessage(UserMatch::between($this->sender, User::factory()->create()), MessageType::Text, 'Hi', clientId: $clientId);
 
         $this->assertThrows(
-            fn () => $sender->sendMessage($match, MessageType::Text, 'Hi', clientId: $clientId),
+            fn () => $this->sender->sendMessage($this->match, MessageType::Text, 'Hi', clientId: $clientId),
             ValidationException::class,
             'This message was already sent in another conversation.',
         );
 
-        $this->assertSame(0, $match->messages()->count());
+        $this->assertSame(0, $this->match->messages()->count());
     }
 
     public function test_the_same_client_id_from_two_senders_makes_two_messages(): void
     {
-        [$one, $two] = User::factory()->count(2)->create()->all();
-        $match = UserMatch::between($one, $two);
         $clientId = fake()->uuid();
 
-        $fromOne = $one->sendMessage($match, MessageType::Text, 'Hi', clientId: $clientId);
-        $fromTwo = $two->sendMessage($match, MessageType::Text, 'Hi back', clientId: $clientId);
+        $fromOne = $this->sender->sendMessage($this->match, MessageType::Text, 'Hi', clientId: $clientId);
+        $fromTwo = $this->recipient->sendMessage($this->match, MessageType::Text, 'Hi back', clientId: $clientId);
 
         $this->assertTrue($fromTwo->wasRecentlyCreated);
         $this->assertNotSame($fromOne->id, $fromTwo->id);
@@ -146,32 +152,30 @@ class MessageTest extends TestCase
     }
 
     /**
-     * @return array<string, array{MessageType, ?string, bool, ?int, string}>
+     * @return array<string, array{MessageType, ?string, bool, ?int}>
      */
     public static function brokenMessages(): array
     {
         return [
-            'text without a body' => [MessageType::Text, null, false, null, 'body'],
-            'image without a file' => [MessageType::Image, null, false, null, 'image'],
-            'voice without a file' => [MessageType::Voice, null, false, 2, 'voice'],
-            'voice without a duration' => [MessageType::Voice, null, true, null, 'duration'],
+            'text without a body' => [MessageType::Text, null, false, null],
+            'text with a blank body' => [MessageType::Text, '  ', false, null],
+            'image without a file' => [MessageType::Image, null, false, null],
+            'voice without a file' => [MessageType::Voice, null, false, 2],
+            'voice without a duration' => [MessageType::Voice, null, true, null],
+            'voice of no length' => [MessageType::Voice, null, true, 0],
+            'voice over the longest duration' => [MessageType::Voice, null, true, 121],
         ];
     }
 
     #[DataProvider('brokenMessages')]
-    public function test_a_message_missing_its_content_is_refused(MessageType $type, ?string $body, bool $withFile, ?int $duration, string $field): void
+    public function test_a_message_missing_its_content_is_refused(MessageType $type, ?string $body, bool $withFile, ?int $duration): void
     {
-        Storage::fake('local');
-        [$sender, $recipient] = User::factory()->count(2)->create()->all();
-        $match = UserMatch::between($sender, $recipient);
-        $file = $withFile ? UploadedFile::fake()->createWithContent('note.m4a', file_get_contents(base_path('tests/Fixtures/voice-note.m4a'))) : null;
+        $file = $withFile ? UploadedFile::fake()->create('note.m4a') : null;
 
-        try {
-            $sender->sendMessage($match, $type, $body, $file, $duration);
-            $this->fail('The message was sent.');
-        } catch (ValidationException $exception) {
-            $this->assertArrayHasKey($field, $exception->errors());
-        }
+        $this->assertThrows(
+            fn () => $this->sender->sendMessage($this->match, $type, $body, $file, $duration),
+            InvalidArgumentException::class,
+        );
 
         $this->assertDatabaseCount('messages', 0);
         $this->assertSame([], Storage::disk('local')->allFiles());
@@ -179,12 +183,8 @@ class MessageTest extends TestCase
 
     public function test_only_text_keeps_a_body_and_only_voice_keeps_a_duration(): void
     {
-        Storage::fake('local');
-        [$sender, $recipient] = User::factory()->count(2)->create()->all();
-        $match = UserMatch::between($sender, $recipient);
-
-        $image = $sender->sendMessage($match, MessageType::Image, 'Caption', UploadedFile::fake()->image('a.jpg', 400, 400), 5);
-        $text = $sender->sendMessage($match, MessageType::Text, 'Hi', duration: 5);
+        $image = $this->sender->sendMessage($this->match, MessageType::Image, 'Caption', UploadedFile::fake()->image('a.jpg', 16, 16), 5);
+        $text = $this->sender->sendMessage($this->match, MessageType::Text, 'Hi', duration: 5);
 
         $this->assertNull($image->body);
         $this->assertNull($image->duration);

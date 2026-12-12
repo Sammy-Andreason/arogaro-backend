@@ -16,12 +16,26 @@ class ImageReencoder
      * Decode the upload, shrink it onto a white canvas, turn it upright and encode it as a JPEG. Re-encoding drops all
      * metadata, including any GPS location.
      *
-     * @param  string  $field  the request field an unreadable image is reported on
+     * The size is read from the header first, so an image of more than `$maxPixels` is refused before GD decodes it
+     * (about 4 bytes a pixel) and exhausts the memory limit.
      *
-     * @throws ValidationException When the image cannot be decoded.
+     * @param  string  $field  the request field an unreadable or too large image is reported on
+     * @param  int  $maxPixels  the most pixels (width × height) the source may have
+     *
+     * @throws ValidationException When the image cannot be read or has more than `$maxPixels` pixels.
      */
-    public static function toJpeg(UploadedFile $file, int $maxSide, int $quality, string $field = 'image'): string
+    public static function toJpeg(UploadedFile $file, int $maxSide, int $quality, string $field, int $maxPixels): string
     {
+        $size = @getimagesize($file->getRealPath());
+
+        if ($size === false || $size[0] < 1 || $size[1] < 1) {
+            throw ValidationException::withMessages([$field => 'This image could not be read.']);
+        }
+
+        if ($maxPixels < $size[0] * $size[1]) {
+            throw ValidationException::withMessages([$field => 'This image is too large.']);
+        }
+
         $source = @imagecreatefromstring($file->get());
 
         if ($source === false) {
