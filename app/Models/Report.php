@@ -9,6 +9,7 @@ use Database\Factories\ReportFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -41,6 +42,8 @@ class Report extends Model
     protected function casts(): array
     {
         return [
+            'reporter_id' => 'integer',
+            'reported_id' => 'integer',
             'reason' => ReportReason::class,
             'status' => ReportStatus::class,
             'resolved_at' => 'datetime',
@@ -73,6 +76,35 @@ class Report extends Model
     public function resolver(): BelongsTo
     {
         return $this->belongsTo(Admin::class, 'resolved_by');
+    }
+
+    /**
+     * The latest `chat.report_conversation_length` messages between the reporter and the reported member, oldest first,
+     * with their senders. Found by the pair, not by {@see UserMatch::visibleTo()}, because report-and-block hides the
+     * match from its members while staff still need to read it. Empty when the two never matched or either account was
+     * deleted.
+     *
+     * @return Collection<int, Message>
+     */
+    public function conversation(): Collection
+    {
+        if ($this->reporter_id === null || $this->reported_id === null) {
+            return new Collection;
+        }
+
+        $match = UserMatch::forPair($this->reporter_id, $this->reported_id)->first();
+
+        if ($match === null) {
+            return new Collection;
+        }
+
+        return $match->messages()
+            ->with('sender')
+            ->orderByDesc('id')
+            ->limit(config('chat.report_conversation_length'))
+            ->get()
+            ->reverse()
+            ->values();
     }
 
     #[Scope]

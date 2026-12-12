@@ -10,21 +10,11 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 class MessageMediaController extends Controller
 {
     /**
-     * Serve a message's image or voice note to a member of the conversation. A `BinaryFileResponse` answers `Range`
-     * requests with 206 (iOS audio playback asks for byte ranges), which `Storage::response()` does not. The URL is
-     * stable and the bytes never change, so the client may cache them for good.
+     * Serve a message's image or voice note to a member of the conversation, with `Range` support and private
+     * caching (see {@see Message::mediaResponse()}). The URL is stable, so the client may cache by it.
      */
     public function __invoke(UserMatch $conversation, int $message): BinaryFileResponse
     {
-        $message = $conversation->messages()->whereNotNull('media_path')->findOrFail($message);
-        $path = Message::mediaDisk()->path($message->media_path);
-
-        abort_unless(is_file($path), 404);
-
-        return response()
-            ->file($path, ['Content-Type' => $message->type->contentType()])
-            ->setPrivate()
-            ->setMaxAge(31536000)
-            ->setImmutable();
+        return $conversation->messages()->whereNotNull('media_path')->findOrFail($message)->mediaResponse();
     }
 }

@@ -17,6 +17,8 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * One message in the conversation of a match: text, an image or a voice note.
@@ -78,6 +80,28 @@ class Message extends Model
     public function mediaUrl(): ?string
     {
         return $this->media_path === null ? null : route('matches.messages.media', [$this->match_id, $this->id]);
+    }
+
+    /**
+     * The image or voice note as a file download. A `BinaryFileResponse` answers `Range` requests with 206 (iOS audio
+     * playback asks for byte ranges), which `Storage::response()` does not. The bytes never change, so the response is
+     * privately cacheable for good. Shared by the member and the staff media routes.
+     *
+     * @throws NotFoundHttpException When the message has no media or its file is missing.
+     */
+    public function mediaResponse(): BinaryFileResponse
+    {
+        abort_if($this->media_path === null, 404);
+
+        $path = self::mediaDisk()->path($this->media_path);
+
+        abort_unless(is_file($path), 404);
+
+        return response()
+            ->file($path, ['Content-Type' => $this->type->contentType()])
+            ->setPrivate()
+            ->setMaxAge(31536000)
+            ->setImmutable();
     }
 
     /**

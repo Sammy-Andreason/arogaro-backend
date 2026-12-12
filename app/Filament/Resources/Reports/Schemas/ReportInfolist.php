@@ -7,6 +7,7 @@ use App\Models\Report;
 use App\Models\User;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 
 class ReportInfolist
@@ -20,6 +21,21 @@ class ReportInfolist
                 self::resolutionSection(),
                 self::memberSection('reported', 'Reported member'),
                 self::memberSection('reporter', 'Reported by'),
+                self::conversationSection(),
+            ]);
+    }
+
+    /**
+     * The messages between the two members, read-only, so staff can judge the report. Shown even when a block hides
+     * the conversation from the members themselves.
+     */
+    private static function conversationSection(): Section
+    {
+        return Section::make('Conversation')
+            ->columnSpanFull()
+            ->schema([
+                View::make('filament.reports.conversation')
+                    ->viewData(fn (Report $record): array => ['messages' => $record->conversation()]),
             ]);
     }
 
