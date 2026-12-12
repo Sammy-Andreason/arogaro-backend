@@ -6,12 +6,14 @@ use App\Enums\AccountStatus;
 use App\Enums\Dzongkhag;
 use App\Enums\Gender;
 use App\Enums\Language;
+use App\Enums\MessageType;
 use App\Enums\PhotoStatus;
 use App\Enums\Purpose;
 use App\Enums\Qualification;
 use App\Enums\ReportReason;
 use App\Enums\SwipeAction;
 use App\Enums\ZodiacSign;
+use App\Exceptions\ConversationUnavailable;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -24,6 +26,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -192,6 +195,14 @@ class User extends Authenticatable
     }
 
     /**
+     * @return HasMany<Message, $this>
+     */
+    public function messagesSent(): HasMany
+    {
+        return $this->hasMany(Message::class, 'sender_id');
+    }
+
+    /**
      * Members who can appear in someone's deck: active and finished sign-up.
      */
     #[Scope]
@@ -337,6 +348,36 @@ class User extends Authenticatable
 
             return $report;
         }, 3);
+    }
+
+    /**
+     * Send a message to the other member of a match. A repeated `clientId` (a retry) returns the message stored the
+     * first time, with `wasRecentlyCreated` false, and writes nothing.
+     *
+     * The insert is not wrapped in a transaction: a unique violation inside one aborts it on Postgres, and the
+     * re-read of the first message would then fail.
+     *
+     * @throws ConversationUnavailable when the match is not visible to this member
+     */
+    public function sendMessage(
+        UserMatch $match,
+        MessageType $type,
+        ?string $body = null,
+        ?UploadedFile $file = null,
+        ?int $duration = null,
+        ?string $clientId = null,
+    ): Message {
+        if (! UserMatch::visibleTo($this)->whereKey($match->id)->exists()) {
+            throw new ConversationUnavailable;
+        }
+
+        $attributes = ['match_id' => $match->id, 'type' => $type, 'body' => $body, 'duration' => $duration];
+
+        if ($clientId === null) {
+            return $this->messagesSent()->create($attributes);
+        }
+
+        return $this->messagesSent()->createOrFirst(['client_id' => $clientId], $attributes);
     }
 
     /**

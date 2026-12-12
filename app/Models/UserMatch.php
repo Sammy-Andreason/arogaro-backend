@@ -13,6 +13,8 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 
 /**
@@ -75,6 +77,35 @@ class UserMatch extends Model
     public function userTwo(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_two_id');
+    }
+
+    /**
+     * The conversation of this match.
+     *
+     * @return HasMany<Message, $this>
+     */
+    public function messages(): HasMany
+    {
+        return $this->hasMany(Message::class, 'match_id');
+    }
+
+    /**
+     * @return HasOne<Message, $this>
+     */
+    public function latestMessage(): HasOne
+    {
+        return $this->hasOne(Message::class, 'match_id')->latestOfMany();
+    }
+
+    /**
+     * Mark the messages a member has received in this match as read, up to and including a message id. Messages that
+     * arrive after that id stay unread, so nothing is marked read before the member has seen it.
+     *
+     * @return int how many messages were marked read
+     */
+    public function markReadBy(User $reader, int $upTo): int
+    {
+        return $this->messages()->unreadFor($reader)->where('id', '<=', $upTo)->update(['read_at' => now()]);
     }
 
     #[Scope]
