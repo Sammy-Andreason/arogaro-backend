@@ -72,7 +72,8 @@ return [
     |
     | The largest voice note accepted, its longest duration in seconds, and
     | the MIME types detected from the bytes of an AAC recording in an MP4
-    | container (.m4a), which iOS and Android both record natively.
+    | container (.m4a), which iOS and Android both record natively. Raw AAC
+    | without the container is refused: it would be served as audio/mp4.
     |
     */
 
@@ -80,6 +81,6 @@ return [
 
     'voice_max_seconds' => 120,
 
-    'voice_mime_types' => ['audio/x-m4a', 'audio/mp4', 'video/mp4', 'audio/aac'],
+    'voice_mime_types' => ['audio/x-m4a', 'audio/mp4', 'video/mp4'],
 
 ];

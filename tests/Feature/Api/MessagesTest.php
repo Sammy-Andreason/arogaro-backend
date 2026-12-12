@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Api;
 
+use App\Enums\AccountStatus;
 use App\Events\MessageSent;
 use App\Events\MessagesRead;
 use App\Models\Block;
@@ -16,9 +17,11 @@ use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class MessagesTest extends TestCase
@@ -71,14 +74,6 @@ class MessagesTest extends TestCase
             ->postJson(route('matches.read', $match ?? $this->match), ['up_to' => $upTo]);
     }
 
-    /**
-     * @return array<int, Message>
-     */
-    private function messagesFrom(User $sender, int $count): array
-    {
-        return Message::factory()->count($count)->for($this->match, 'match')->create(['sender_id' => $sender->id])->all();
-    }
-
     public function test_requires_token(): void
     {
         $this->getJson(route('matches.messages.index', $this->match))->assertUnauthorized();
@@ -125,6 +120,20 @@ class MessagesTest extends TestCase
         $this->assertDatabaseCount('messages', 1);
     }
 
+    public function test_a_client_id_is_lowercased_so_its_case_does_not_make_a_second_message(): void
+    {
+        $clientId = (string) Str::uuid();
+
+        $first = $this->send($this->sender, ['type' => 'text', 'body' => 'Hello', 'client_id' => strtoupper($clientId)])
+            ->assertCreated()
+            ->assertJsonPath('data.client_id', $clientId);
+        $this->send($this->sender, ['type' => 'text', 'body' => 'Hello', 'client_id' => $clientId])
+            ->assertOk()
+            ->assertJsonPath('data.id', $first->json('data.id'));
+
+        $this->assertDatabaseCount('messages', 1);
+    }
+
     public function test_a_client_id_used_in_another_conversation_is_rejected(): void
     {
         $other = UserMatch::between($this->sender, User::factory()->create());
@@ -158,12 +167,40 @@ class MessagesTest extends TestCase
     {
         $this->send($this->sender, ['type' => 'text', 'body' => 'Hello'])->assertCreated();
         Block::factory()->create(['blocker_id' => $this->recipient->id, 'blocked_id' => $this->sender->id]);
+        Event::fake(MessageSent::class);
 
         $this->send($this->sender, ['type' => 'text', 'body' => 'Still there?'])
             ->assertNotFound()
             ->assertExactJson(['message' => "This conversation isn't available."]);
 
         $this->assertDatabaseCount('messages', 1);
+        Event::assertNotDispatched(MessageSent::class);
+    }
+
+    /**
+     * @return array<string, array{AccountStatus}>
+     */
+    public static function lockedOutStatuses(): array
+    {
+        return ['banned' => [AccountStatus::Banned], 'suspended' => [AccountStatus::Suspended]];
+    }
+
+    #[DataProvider('lockedOutStatuses')]
+    public function test_the_conversation_and_its_media_are_404_once_the_other_member_is_locked_out(AccountStatus $status): void
+    {
+        Storage::fake('local');
+        $image = Message::factory()->between($this->match, $this->sender)->image()->create();
+        Message::mediaDisk()->put($image->media_path, 'jpeg-bytes');
+        $mediaPath = route('matches.messages.media', [$this->match, $image], absolute: false);
+
+        $this->listMessages($this->recipient)->assertOk();
+        $this->withToken($this->tokenFor($this->recipient))->getJson($mediaPath)->assertOk();
+
+        $this->sender->changeStatus($status);
+
+        $this->listMessages($this->recipient)->assertNotFound();
+        $this->app['auth']->forgetGuards();
+        $this->withToken($this->tokenFor($this->recipient))->getJson($mediaPath)->assertNotFound();
     }
 
     public function test_the_404_body_is_the_conversation_message(): void
@@ -184,7 +221,7 @@ class MessagesTest extends TestCase
     public function test_another_members_match_is_404(): void
     {
         $outsider = User::factory()->create();
-        $message = $this->messagesFrom($this->sender, 1)[0];
+        $message = Message::factory()->between($this->match, $this->sender)->create();
 
         $this->listMessages($outsider)->assertNotFound();
         $this->send($outsider, ['type' => 'text', 'body' => 'Hi'])->assertNotFound();
@@ -205,8 +242,9 @@ class MessagesTest extends TestCase
 
     public function test_lists_messages_newest_first_and_pages_with_before(): void
     {
-        $messages = collect([...$this->messagesFrom($this->sender, 3), ...$this->messagesFrom($this->recipient, 2)]);
-        $newestFirst = $messages->pluck('id')->sortDesc()->values();
+        Message::factory()->count(3)->between($this->match, $this->sender)->create();
+        Message::factory()->count(2)->between($this->match, $this->recipient)->create();
+        $newestFirst = Message::orderByDesc('id')->pluck('id');
 
         $first = $this->listMessages($this->recipient, ['per_page' => 2])->assertOk()->assertJsonPath('meta.has_more', true);
         $second = $this->listMessages($this->recipient, ['per_page' => 2, 'before' => $first->json('data.1.id')])
@@ -219,8 +257,8 @@ class MessagesTest extends TestCase
 
     public function test_after_returns_newer_messages_oldest_first_and_pages_without_a_hole(): void
     {
-        $cursor = $this->messagesFrom($this->sender, 1)[0];
-        $newer = collect($this->messagesFrom($this->recipient, 4))->pluck('id')->all();
+        $cursor = Message::factory()->between($this->match, $this->sender)->create();
+        $newer = Message::factory()->count(4)->between($this->match, $this->recipient)->create()->pluck('id')->all();
 
         $first = $this->listMessages($this->sender, ['per_page' => 2, 'after' => $cursor->id])
             ->assertOk()->assertJsonPath('meta.has_more', true);
@@ -232,7 +270,7 @@ class MessagesTest extends TestCase
 
     public function test_the_default_page_holds_the_configured_number_of_messages(): void
     {
-        $this->messagesFrom($this->sender, config('chat.per_page') + 1);
+        Message::factory()->count(config('chat.per_page') + 1)->between($this->match, $this->sender)->create();
 
         $this->listMessages($this->sender)->assertOk()
             ->assertJsonCount(config('chat.per_page'), 'data')
@@ -241,7 +279,7 @@ class MessagesTest extends TestCase
 
     public function test_per_page_is_bounded(): void
     {
-        $this->messagesFrom($this->sender, 3);
+        Message::factory()->count(3)->between($this->match, $this->sender)->create();
 
         $this->listMessages($this->sender, ['per_page' => 2])->assertOk()->assertJsonCount(2, 'data')->assertJsonPath('meta.has_more', true);
         $this->listMessages($this->sender, ['per_page' => config('chat.max_per_page') + 1])->assertUnprocessable()->assertJsonValidationErrors('per_page');
@@ -249,7 +287,7 @@ class MessagesTest extends TestCase
 
     public function test_before_and_after_together_are_rejected(): void
     {
-        $message = $this->messagesFrom($this->sender, 1)[0];
+        $message = Message::factory()->between($this->match, $this->sender)->create();
 
         $this->listMessages($this->sender, ['before' => $message->id, 'after' => $message->id])
             ->assertUnprocessable()
@@ -258,7 +296,7 @@ class MessagesTest extends TestCase
 
     public function test_marking_read_up_to_an_id_leaves_later_messages_unread(): void
     {
-        [$first, $second, $third] = $this->messagesFrom($this->sender, 3);
+        [$first, $second, $third] = Message::factory()->count(3)->between($this->match, $this->sender)->create();
 
         $this->markRead($this->recipient, $second->id)->assertOk()->assertExactJson(['data' => [
             'match_id' => $this->match->id,
@@ -274,8 +312,8 @@ class MessagesTest extends TestCase
 
     public function test_marking_read_zeroes_the_unread_count_and_sets_read_at(): void
     {
-        $received = $this->messagesFrom($this->sender, 2);
-        $own = $this->messagesFrom($this->recipient, 1)[0];
+        $received = Message::factory()->count(2)->between($this->match, $this->sender)->create();
+        $own = Message::factory()->between($this->match, $this->recipient)->create();
 
         $this->markRead($this->recipient, $own->id)->assertOk()->assertJsonPath('data.unread_count', 0);
 
@@ -380,7 +418,7 @@ class MessagesTest extends TestCase
     public function test_marking_read_tells_the_sender_once(): void
     {
         Event::fake(MessagesRead::class);
-        [, $second] = $this->messagesFrom($this->sender, 2);
+        [, $second] = Message::factory()->count(2)->between($this->match, $this->sender)->create();
 
         $readAt = $this->markRead($this->recipient, $second->id)->assertOk()->json('data.read_at');
         $this->markRead($this->recipient, $second->id)->assertOk();
@@ -406,7 +444,7 @@ class MessagesTest extends TestCase
         config(['broadcasting.connections.failing' => ['driver' => 'failing'], 'broadcasting.default' => 'failing']);
 
         $this->send($this->sender, ['type' => 'text', 'body' => 'Hello'])->assertCreated();
-        $id = $this->messagesFrom($this->sender, 1)[0]->id;
+        $id = Message::factory()->between($this->match, $this->sender)->create()->id;
         $this->markRead($this->recipient, $id)->assertOk();
 
         $this->assertDatabaseCount('messages', 2);

@@ -95,6 +95,24 @@ class Report extends Model
         return $match?->latestMessages((int) config('chat.report_conversation_length'))->load('sender') ?? new Collection;
     }
 
+    /**
+     * Whether either member of the match has reported the other, which is what lets staff open its conversation.
+     */
+    public static function existsBetweenMembersOf(UserMatch $match): bool
+    {
+        return static::query()->forPair($match->user_one_id, $match->user_two_id)->exists();
+    }
+
+    /**
+     * Reports between two members, filed by either against the other, whichever order their ids are given in.
+     */
+    #[Scope]
+    protected function forPair(Builder $query, int $aId, int $bId): void
+    {
+        $query->where(fn (Builder $pair) => $pair->where(['reporter_id' => $aId, 'reported_id' => $bId])
+            ->orWhere(fn (Builder $reverse) => $reverse->where(['reporter_id' => $bId, 'reported_id' => $aId])));
+    }
+
     #[Scope]
     protected function open(Builder $query): void
     {

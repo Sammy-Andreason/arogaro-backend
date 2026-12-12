@@ -28,12 +28,20 @@ class MessageFactory extends Factory
         ];
     }
 
+    /**
+     * A message in the match from one of its members.
+     */
+    public function between(UserMatch $match, User $sender): static
+    {
+        return $this->for($match, 'match')->state(['sender_id' => $sender->id]);
+    }
+
     public function image(): static
     {
         return $this->state(fn (): array => [
             'type' => MessageType::Image,
             'body' => null,
-            'media_path' => fn (array $attributes): string => "chat/{$attributes['match_id']}/".fake()->uuid().'.jpg',
+            'media_path' => fn (array $attributes): string => Message::mediaDirectory($attributes['match_id']).'/'.fake()->uuid().'.'.MessageType::Image->extension(),
         ]);
     }
 
@@ -42,7 +50,7 @@ class MessageFactory extends Factory
         return $this->state(fn (): array => [
             'type' => MessageType::Voice,
             'body' => null,
-            'media_path' => fn (array $attributes): string => "chat/{$attributes['match_id']}/".fake()->uuid().'.m4a',
+            'media_path' => fn (array $attributes): string => Message::mediaDirectory($attributes['match_id']).'/'.fake()->uuid().'.'.MessageType::Voice->extension(),
             'duration' => fake()->numberBetween(1, config('chat.voice_max_seconds')),
         ]);
     }

@@ -151,6 +151,21 @@ class MessageMediaTest extends TestCase
         $this->assertSame([15, 10], [$width, $height]);
     }
 
+    public function test_the_media_url_is_built_on_the_app_url_whatever_host_the_request_arrived_on(): void
+    {
+        config(['app.url' => 'https://api.example.test']);
+
+        $response = $this->withToken($this->tokenFor($this->sender))
+            ->withHeader('Accept', 'application/json')
+            ->post('http://10.0.0.5'.route('matches.messages.store', $this->match, absolute: false), ['type' => 'image', 'image' => $this->image()])
+            ->assertCreated();
+
+        $this->assertSame(
+            'https://api.example.test'.route('matches.messages.media', [$this->match, Message::sole()], absolute: false),
+            $response->json('data.media_url'),
+        );
+    }
+
     /**
      * @return array<string, array{string}>
      */
@@ -231,7 +246,7 @@ class MessageMediaTest extends TestCase
         $message = $this->sendImage();
         $outsider = User::factory()->create();
         $otherMatch = UserMatch::between($this->sender, $outsider);
-        $foreign = Message::factory()->image()->for($otherMatch, 'match')->create(['sender_id' => $outsider->id]);
+        $foreign = Message::factory()->image()->between($otherMatch, $outsider)->create();
 
         $this->app['auth']->forgetGuards();
         $this->withoutToken()->getJson(route('matches.messages.media', [$this->match, $message]))->assertUnauthorized();
@@ -250,8 +265,8 @@ class MessageMediaTest extends TestCase
 
     public function test_a_text_message_or_a_missing_file_has_no_media(): void
     {
-        $text = Message::factory()->for($this->match, 'match')->create(['sender_id' => $this->sender->id]);
-        $gone = Message::factory()->image()->for($this->match, 'match')->create(['sender_id' => $this->sender->id]);
+        $text = Message::factory()->between($this->match, $this->sender)->create();
+        $gone = Message::factory()->image()->between($this->match, $this->sender)->create();
 
         $this->fetchMedia($this->recipient, $text)->assertNotFound();
         $this->fetchMedia($this->recipient, $gone)->assertNotFound();

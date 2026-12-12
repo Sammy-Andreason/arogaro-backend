@@ -16,7 +16,6 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 
 /**
@@ -92,14 +91,6 @@ class UserMatch extends Model
     }
 
     /**
-     * @return HasOne<Message, $this>
-     */
-    public function latestMessage(): HasOne
-    {
-        return $this->hasOne(Message::class, 'match_id')->latestOfMany();
-    }
-
-    /**
      * The latest messages of the conversation, oldest first.
      *
      * @return Collection<int, Message>
@@ -139,10 +130,8 @@ class UserMatch extends Model
      *
      * @return int how many messages were marked read
      */
-    public function markReadBy(User $reader, int $upTo, ?CarbonInterface $at = null): int
+    public function markReadBy(User $reader, int $upTo, CarbonInterface $at): int
     {
-        $at ??= now();
-
         $marked = $this->messages()
             ->unreadFor($reader)
             ->where('id', '<=', $upTo)
@@ -202,7 +191,7 @@ class UserMatch extends Model
 
     public function otherUser(User $user): User
     {
-        return $this->otherMemberId($user->id) === $this->user_one_id ? $this->userOne : $this->userTwo;
+        return $this->user_one_id === $user->id ? $this->userTwo : $this->userOne;
     }
 
     /**

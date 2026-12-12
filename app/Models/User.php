@@ -362,16 +362,9 @@ class User extends Authenticatable
     }
 
     /**
-     * Send a message to the other member of a match. A repeated `clientId` (a retry) returns the message stored the
-     * first time, with `wasRecentlyCreated` false, and writes nothing. Without a `clientId` every call inserts, because
-     * null never collides in the unique index. Storing the file and the insert are {@see Message::createWithMedia()}.
-     *
-     * Text needs a body; an image needs a file; a voice note needs a file and a duration of 1 to `chat.voice_max_seconds`
-     * seconds. The request validates these for members first, so a miss here is a programming error. Only text keeps a
-     * body and only a voice note keeps a duration.
-     *
-     * The insert is not wrapped in a transaction: a unique violation inside one aborts it on Postgres, and the
-     * re-read of the first message would then fail.
+     * Send a message to the other member of a match, once this member may write in it. What makes a valid message, the
+     * file and the insert are {@see Message::createWithMedia()}; a repeated `clientId` (a retry) returns the message
+     * stored the first time, with `wasRecentlyCreated` false, and writes nothing.
      *
      * A new message is broadcast to the recipient with {@see MessageSent}; a `clientId` repeat is not broadcast again.
      *
@@ -392,36 +385,13 @@ class User extends Authenticatable
             throw new ConversationUnavailable;
         }
 
-        $this->ensureMessageHasContent($type, $body, $file, $duration);
-
         $message = Message::createWithMedia($this, $match, $type, $body, $file, $duration, $clientId);
-
-        if ($message->match_id !== $match->id) {
-            throw ValidationException::withMessages(['client_id' => 'This message was already sent in another conversation.']);
-        }
 
         if ($message->wasRecentlyCreated) {
             MessageSent::dispatch($message->setRelation('match', $match));
         }
 
         return $message;
-    }
-
-    /**
-     * @throws InvalidArgumentException when the type's body, file or duration is missing, or a voice duration is out of
-     *                                  range
-     */
-    private function ensureMessageHasContent(MessageType $type, ?string $body, ?UploadedFile $file, ?int $duration): void
-    {
-        $hasContent = match ($type) {
-            MessageType::Text => $body !== null && trim($body) !== '',
-            MessageType::Image => $file !== null,
-            MessageType::Voice => $file !== null && $duration !== null && $duration >= 1 && $duration <= config('chat.voice_max_seconds'),
-        };
-
-        if (! $hasContent) {
-            throw new InvalidArgumentException("The {$type->value} message is missing its content.");
-        }
     }
 
     /**

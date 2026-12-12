@@ -6,7 +6,7 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * `up_to`: the newest message the member has seen, which must be a message in the conversation of the route's conversation.
+ * `up_to`: the newest message the member has seen, which must be a message in the route's conversation.
  */
 class ReadConversationRequest extends FormRequest
 {

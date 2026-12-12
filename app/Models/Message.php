@@ -16,6 +16,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -24,8 +25,8 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * One message in the conversation of a match: text, an image or a voice note.
  *
  * The sender is the acting member, so it is not mass assignable: send through {@see User::sendMessage()}. Image and
- * voice files live on the private {@see Message::mediaDisk()} under `chat/{matchId}/` and are served only by
- * `matches.messages.media`.
+ * voice files live on the private {@see Message::mediaDisk()} under {@see Message::mediaDirectory()}. Members reach them
+ * through `matches.messages.media`, and staff through `filament.admin.messages.media` for a reported pair.
  */
 #[Fillable(['match_id', 'type', 'body', 'media_path', 'duration', 'client_id'])]
 class Message extends Model
@@ -75,11 +76,16 @@ class Message extends Model
     }
 
     /**
-     * The token-gated URL of the image or voice note, or null for a text message.
+     * The token-gated URL of the image or voice note, or null for a text message. Built on `app.url`, like photo URLs,
+     * so a request that reached the app over plain HTTP or on an internal host still gets the public HTTPS link.
      */
     public function mediaUrl(): ?string
     {
-        return $this->media_path === null ? null : route('matches.messages.media', [$this->match_id, $this->id]);
+        if ($this->media_path === null) {
+            return null;
+        }
+
+        return rtrim(config('app.url'), '/').route('matches.messages.media', [$this->match_id, $this->id], absolute: false);
     }
 
     /**
@@ -123,9 +129,19 @@ class Message extends Model
      * Insert the sender's message in the match, storing its image (re-encoded as a metadata-free JPEG) or voice note
      * first. A repeated `clientId` returns the sender's first message with `wasRecentlyCreated` false: a retry that
      * carries a file finds it before anything is stored, and one that loses the insert race has its new file deleted, so
-     * no file outlives its row. The caller checks the returned message's match.
+     * no file outlives its row. Without a `clientId` every call inserts, because null never collides in the unique index.
      *
-     * @throws ValidationException When the image cannot be read or is too large.
+     * Text needs a body; an image needs a file; a voice note needs a file and a duration of 1 to `chat.voice_max_seconds`
+     * seconds. Only text keeps a body and only a voice note keeps a duration. Whether the sender may write in the match
+     * is the caller's check (see {@see User::sendMessage()}).
+     *
+     * The insert is not wrapped in a transaction: a unique violation inside one aborts it on Postgres, and the re-read
+     * of the first message would then fail.
+     *
+     * @throws InvalidArgumentException When the content the type needs is missing (the request validates it first, so
+     *                                  this is a programming error).
+     * @throws ValidationException When the image cannot be read or is too large, or the `clientId` was already used for
+     *                             a message in another match.
      */
     public static function createWithMedia(
         User $sender,
@@ -136,32 +152,60 @@ class Message extends Model
         ?int $duration,
         ?string $clientId,
     ): self {
-        if ($file !== null && $clientId !== null) {
-            $earlier = $sender->messagesSent()->where('client_id', $clientId)->first();
+        self::ensureHasContent($type, $body, $file, $duration);
 
-            if ($earlier !== null) {
-                return $earlier;
+        $message = $file !== null && $clientId !== null
+            ? $sender->messagesSent()->where('client_id', $clientId)->first()
+            : null;
+
+        if ($message === null) {
+            $mediaPath = $type->hasMedia() ? self::storeMedia($match, $type, $file) : null;
+
+            try {
+                $message = $sender->messagesSent()->createOrFirst(['client_id' => $clientId], [
+                    'match_id' => $match->id,
+                    'type' => $type,
+                    'body' => $type->hasMedia() ? null : $body,
+                    'media_path' => $mediaPath,
+                    'duration' => $type === MessageType::Voice ? $duration : null,
+                ]);
+            } finally {
+                if ($mediaPath !== null && ! $message?->wasRecentlyCreated) {
+                    self::mediaDisk()->delete($mediaPath);
+                }
             }
         }
 
-        $mediaPath = $type->hasMedia() ? self::storeMedia($match, $type, $file) : null;
-        $message = null;
-
-        try {
-            $message = $sender->messagesSent()->createOrFirst(['client_id' => $clientId], [
-                'match_id' => $match->id,
-                'type' => $type,
-                'body' => $type->hasMedia() ? null : $body,
-                'media_path' => $mediaPath,
-                'duration' => $type === MessageType::Voice ? $duration : null,
-            ]);
-        } finally {
-            if ($mediaPath !== null && ! $message?->wasRecentlyCreated) {
-                self::mediaDisk()->delete($mediaPath);
-            }
+        if ($message->match_id !== $match->id) {
+            throw ValidationException::withMessages(['client_id' => 'This message was already sent in another conversation.']);
         }
 
         return $message;
+    }
+
+    /**
+     * @throws InvalidArgumentException When the type's body, file or duration is missing, or a voice duration is out of
+     *                                  range.
+     */
+    private static function ensureHasContent(MessageType $type, ?string $body, ?UploadedFile $file, ?int $duration): void
+    {
+        $hasContent = match ($type) {
+            MessageType::Text => $body !== null && trim($body) !== '',
+            MessageType::Image => $file !== null,
+            MessageType::Voice => $file !== null && $duration !== null && $duration >= 1 && $duration <= config('chat.voice_max_seconds'),
+        };
+
+        if (! $hasContent) {
+            throw new InvalidArgumentException("The {$type->value} message is missing its content.");
+        }
+    }
+
+    /**
+     * The directory on the media disk that holds the files of a match's conversation.
+     */
+    public static function mediaDirectory(int $matchId): string
+    {
+        return "chat/{$matchId}";
     }
 
     /**
@@ -172,7 +216,7 @@ class Message extends Model
      */
     private static function storeMedia(UserMatch $match, MessageType $type, UploadedFile $file): string
     {
-        $directory = "chat/{$match->id}";
+        $directory = self::mediaDirectory($match->id);
         $name = Str::uuid().'.'.$type->extension();
 
         $stored = $type === MessageType::Image
@@ -198,6 +242,6 @@ class Message extends Model
      */
     public static function deleteMediaFor(UserMatch $match): void
     {
-        self::mediaDisk()->deleteDirectory("chat/{$match->id}");
+        self::mediaDisk()->deleteDirectory(self::mediaDirectory($match->id));
     }
 }

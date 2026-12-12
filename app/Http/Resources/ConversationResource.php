@@ -8,7 +8,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * A match with messages, as the requesting member sees it in their chat list. The caller must load what
- * {@see UserMatch::loadCardsFor()} loads, `latestMessage`, and the `unread_count` count.
+ * {@see UserMatch::loadCardsFor()} loads, the `unread_count` count, and set the `latestMessage` relation to the
+ * conversation's newest message.
  *
  * @mixin UserMatch
  */

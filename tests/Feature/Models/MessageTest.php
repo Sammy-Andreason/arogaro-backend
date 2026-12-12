@@ -135,13 +135,13 @@ class MessageTest extends TestCase
         $this->freezeSecond();
         [$reader, $other, $stranger] = User::factory()->count(3)->create()->all();
         $match = UserMatch::between($reader, $other);
-        $firstFromOther = Message::factory()->for($match, 'match')->create(['sender_id' => $other->id]);
-        $ownMessage = Message::factory()->for($match, 'match')->create(['sender_id' => $reader->id]);
-        $elsewhere = Message::factory()->for(UserMatch::between($reader, $stranger), 'match')->create(['sender_id' => $stranger->id]);
-        $upTo = Message::factory()->for($match, 'match')->create(['sender_id' => $other->id]);
-        $afterUpTo = Message::factory()->for($match, 'match')->create(['sender_id' => $other->id]);
+        $firstFromOther = Message::factory()->between($match, $other)->create();
+        $ownMessage = Message::factory()->between($match, $reader)->create();
+        $elsewhere = Message::factory()->between(UserMatch::between($reader, $stranger), $stranger)->create();
+        $upTo = Message::factory()->between($match, $other)->create();
+        $afterUpTo = Message::factory()->between($match, $other)->create();
 
-        $changed = $match->markReadBy($reader, $upTo->id);
+        $changed = $match->markReadBy($reader, $upTo->id, now());
 
         $this->assertSame(2, $changed);
         $this->assertSame(now()->toDateTimeString(), $firstFromOther->fresh()->read_at?->toDateTimeString());

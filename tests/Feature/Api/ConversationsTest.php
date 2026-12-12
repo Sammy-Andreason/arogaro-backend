@@ -5,7 +5,6 @@ namespace Tests\Feature\Api;
 use App\Models\Block;
 use App\Models\Message;
 use App\Models\User;
-use App\Models\UserMatch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
@@ -31,11 +30,6 @@ class ConversationsTest extends TestCase
         return $this->withToken($this->tokenFor($viewer))->getJson(route('conversations.index', $query));
     }
 
-    private function message(UserMatch $match, User $sender): Message
-    {
-        return Message::factory()->for($match, 'match')->create(['sender_id' => $sender->id]);
-    }
-
     public function test_requires_token(): void
     {
         $this->getJson(route('conversations.index'))->assertUnauthorized();
@@ -56,12 +50,12 @@ class ConversationsTest extends TestCase
         $olderMember = $older->otherUser($viewer);
         $newerMember = $newer->otherUser($viewer);
 
-        $this->message($newer, $newerMember);
-        $this->message($older, $olderMember);
-        $this->message($older, $olderMember);
-        Message::factory()->for($older, 'match')->read()->create(['sender_id' => $olderMember->id]);
-        $this->message($older, $viewer);
-        $latest = $this->message($newer, $newerMember);
+        Message::factory()->between($newer, $newerMember)->create();
+        Message::factory()->between($older, $olderMember)->create();
+        Message::factory()->between($older, $olderMember)->create();
+        Message::factory()->between($older, $olderMember)->read()->create();
+        Message::factory()->between($older, $viewer)->create();
+        $latest = Message::factory()->between($newer, $newerMember)->create();
 
         $response = $this->listConversations($viewer)->assertOk();
 
@@ -79,7 +73,7 @@ class ConversationsTest extends TestCase
         $withTwo = $countQueries();
         foreach (range(1, 3) as $ignored) {
             $match = $this->matchWithNewMember($viewer);
-            $this->message($match, $match->otherUser($viewer));
+            Message::factory()->between($match, $match->otherUser($viewer))->create();
         }
         $withFive = $countQueries();
 
@@ -91,8 +85,8 @@ class ConversationsTest extends TestCase
         $viewer = User::factory()->create();
         $match = $this->matchWithNewMember($viewer);
         $member = $match->otherUser($viewer);
-        $this->message($match, $member);
-        $last = $this->message($match, $viewer);
+        Message::factory()->between($match, $member)->create();
+        $last = Message::factory()->between($match, $viewer)->create();
 
         $this->listConversations($viewer)->assertOk()->assertJsonPath('data.0.last_message.id', $last->id);
     }
@@ -102,7 +96,7 @@ class ConversationsTest extends TestCase
         $viewer = User::factory()->create();
         $this->matchWithNewMember($viewer);
         $chatting = $this->matchWithNewMember($viewer);
-        $this->message($chatting, $viewer);
+        Message::factory()->between($chatting, $viewer)->create();
 
         $this->listConversations($viewer)->assertOk()
             ->assertJsonCount(1, 'data')
@@ -115,8 +109,8 @@ class ConversationsTest extends TestCase
         $viewer = User::factory()->create();
         $blocked = $this->matchWithNewMember($viewer);
         $banned = $this->matchWithNewMember($viewer, User::factory()->banned()->create());
-        $this->message($blocked, $viewer);
-        $this->message($banned, $viewer);
+        Message::factory()->between($blocked, $viewer)->create();
+        Message::factory()->between($banned, $viewer)->create();
         Block::factory()->create(['blocker_id' => $blocked->otherUser($viewer)->id, 'blocked_id' => $viewer->id]);
 
         $this->listConversations($viewer)->assertOk()->assertJsonCount(0, 'data');
