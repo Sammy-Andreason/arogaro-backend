@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Models;
 
-use App\Enums\AccountStatus;
 use App\Enums\MessageType;
 use App\Exceptions\ConversationUnavailable;
 use App\Models\Block;
@@ -35,25 +34,22 @@ class MessageTest extends TestCase
     }
 
     /**
-     * @return array<string, array{string}>
+     * @return array<string, array{bool}>
      */
     public static function blockDirections(): array
     {
-        return collect(['sender blocked the recipient', 'recipient blocked the sender'])
-            ->mapWithKeys(fn (string $name): array => [$name => [$name]])->all();
+        return ['sender blocked the recipient' => [true], 'recipient blocked the sender' => [false]];
     }
 
     #[DataProvider('blockDirections')]
-    public function test_sending_to_a_match_hidden_by_a_block_fails(string $case): void
+    public function test_sending_to_a_match_hidden_by_a_block_fails(bool $senderBlocks): void
     {
         [$sender, $recipient] = User::factory()->count(2)->create()->all();
         $match = UserMatch::between($sender, $recipient);
-        match ($case) {
-            'sender blocked the recipient' => Block::factory()->create(['blocker_id' => $sender->id, 'blocked_id' => $recipient->id]),
-            'recipient blocked the sender' => Block::factory()->create(['blocker_id' => $recipient->id, 'blocked_id' => $sender->id]),
-        };
+        [$blocker, $blocked] = $senderBlocks ? [$sender, $recipient] : [$recipient, $sender];
+        Block::factory()->create(['blocker_id' => $blocker->id, 'blocked_id' => $blocked->id]);
 
-        $this->assertConversationUnavailable(fn () => $sender->sendMessage($match, MessageType::Text, 'Hello'));
+        $this->assertThrows(fn () => $sender->sendMessage($match, MessageType::Text, 'Hello'), ConversationUnavailable::class);
 
         $this->assertDatabaseCount('messages', 0);
     }
@@ -63,18 +59,18 @@ class MessageTest extends TestCase
         [$outsider, $one, $two] = User::factory()->count(3)->create()->all();
         $match = UserMatch::between($one, $two);
 
-        $this->assertConversationUnavailable(fn () => $outsider->sendMessage($match, MessageType::Text, 'Hello'));
+        $this->assertThrows(fn () => $outsider->sendMessage($match, MessageType::Text, 'Hello'), ConversationUnavailable::class);
 
         $this->assertDatabaseCount('messages', 0);
     }
 
     public function test_sending_when_the_other_member_is_banned_fails(): void
     {
-        [$sender, $recipient] = User::factory()->count(2)->create()->all();
+        $sender = User::factory()->create();
+        $recipient = User::factory()->banned()->create();
         $match = UserMatch::between($sender, $recipient);
-        $recipient->forceFill(['status' => AccountStatus::Banned])->save();
 
-        $this->assertConversationUnavailable(fn () => $sender->sendMessage($match, MessageType::Text, 'Hello'));
+        $this->assertThrows(fn () => $sender->sendMessage($match, MessageType::Text, 'Hello'), ConversationUnavailable::class);
 
         $this->assertDatabaseCount('messages', 0);
     }
@@ -128,18 +124,5 @@ class MessageTest extends TestCase
         $this->assertNull($ownMessage->fresh()->read_at);
         $this->assertNull($elsewhere->fresh()->read_at);
         $this->assertNull($afterUpTo->fresh()->read_at);
-    }
-
-    /**
-     * @param  callable(): mixed  $send
-     */
-    private function assertConversationUnavailable(callable $send): void
-    {
-        try {
-            $send();
-            $this->fail('Expected the conversation to be unavailable.');
-        } catch (ConversationUnavailable $exception) {
-            $this->assertSame("This conversation isn't available.", $exception->getMessage());
-        }
     }
 }

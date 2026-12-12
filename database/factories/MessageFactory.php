@@ -4,6 +4,7 @@ namespace Database\Factories;
 
 use App\Enums\MessageType;
 use App\Models\Message;
+use App\Models\User;
 use App\Models\UserMatch;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
@@ -20,8 +21,8 @@ class MessageFactory extends Factory
     public function definition(): array
     {
         return [
-            'match_id' => UserMatch::factory(),
-            'sender_id' => fn (array $attributes): int => UserMatch::findOrFail($attributes['match_id'])->user_one_id,
+            'sender_id' => User::factory(),
+            'match_id' => fn (array $attributes): int => UserMatch::factory()->create(['user_one_id' => $attributes['sender_id']])->id,
             'type' => MessageType::Text,
             'body' => fake()->sentence(),
         ];

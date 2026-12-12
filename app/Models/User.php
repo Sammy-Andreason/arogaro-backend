@@ -352,7 +352,8 @@ class User extends Authenticatable
 
     /**
      * Send a message to the other member of a match. A repeated `clientId` (a retry) returns the message stored the
-     * first time, with `wasRecentlyCreated` false, and writes nothing.
+     * first time, with `wasRecentlyCreated` false, and writes nothing. Without a `clientId` every call inserts, because
+     * null never collides in the unique index.
      *
      * The insert is not wrapped in a transaction: a unique violation inside one aborts it on Postgres, and the
      * re-read of the first message would then fail.
@@ -371,13 +372,10 @@ class User extends Authenticatable
             throw new ConversationUnavailable;
         }
 
-        $attributes = ['match_id' => $match->id, 'type' => $type, 'body' => $body, 'duration' => $duration];
-
-        if ($clientId === null) {
-            return $this->messagesSent()->create($attributes);
-        }
-
-        return $this->messagesSent()->createOrFirst(['client_id' => $clientId], $attributes);
+        return $this->messagesSent()->createOrFirst(
+            ['client_id' => $clientId],
+            ['match_id' => $match->id, 'type' => $type, 'body' => $body, 'duration' => $duration],
+        );
     }
 
     /**
