@@ -38,19 +38,31 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(config('otp.verifies_per_ip_per_minute')),
         ));
 
-        RateLimiter::for('photo-uploads', fn (Request $request): Limit => Limit::perMinute(config('profile.photo_uploads_per_minute'))
-            ->by('photo-upload:'.($request->user()?->id ?: $request->ip())));
+        RateLimiter::for('photo-uploads', fn (Request $request): Limit => $this->perMember(
+            $request,
+            'photo-upload',
+            Limit::perMinute(config('profile.photo_uploads_per_minute')),
+        ));
 
-        RateLimiter::for('reports', fn (Request $request): Limit => Limit::perHour(config('safety.reports_per_hour'))
-            ->by('reports:'.($request->user()?->id ?: $request->ip())));
+        RateLimiter::for('reports', fn (Request $request): Limit => $this->perMember(
+            $request,
+            'reports',
+            Limit::perHour(config('safety.reports_per_hour')),
+        ));
 
-        RateLimiter::for('messages', fn (Request $request): Limit => Limit::perMinute(config('chat.messages_per_minute'))
-            ->by('messages:'.($request->user()?->id ?: $request->ip())));
+        RateLimiter::for('messages', fn (Request $request): Limit => $this->perMember(
+            $request,
+            'messages',
+            Limit::perMinute(config('chat.messages_per_minute')),
+        ));
 
-        RateLimiter::for('chat-reads', fn (Request $request): Limit => Limit::perMinute(config('chat.chat_reads_per_minute'))
-            ->by('chat-reads:'.($request->user()?->id ?: $request->ip())));
+        RateLimiter::for('chat-reads', fn (Request $request): Limit => $this->perMember(
+            $request,
+            'chat-reads',
+            Limit::perMinute(config('chat.chat_reads_per_minute')),
+        ));
 
-        Route::bind('match', fn (string $value): UserMatch => UserMatch::visibleTo(request()->user())->find($value)
+        Route::bind('conversation', fn (string $value): UserMatch => UserMatch::visibleTo(request()->user())->find($value)
             ?? throw new ConversationUnavailable);
     }
 
@@ -67,5 +79,13 @@ class AppServiceProvider extends ServiceProvider
             $phone === null ? null : $perPhone->by('phone:'.$phone),
             $perIp->by('ip:'.$request->ip()),
         ]);
+    }
+
+    /**
+     * Key a limit by the signed-in member (by IP when there is none), under the given prefix.
+     */
+    private function perMember(Request $request, string $name, Limit $limit): Limit
+    {
+        return $limit->by($name.':'.($request->user()?->id ?: $request->ip()));
     }
 }

@@ -42,11 +42,13 @@ Route::middleware(['auth:sanctum', EnsureMemberIsActive::class, 'throttle:60,1',
         Route::post('blocks', BlockController::class)->name('blocks.store');
         Route::post('reports', ReportController::class)->middleware('throttle:reports')->name('reports.store');
 
-        Route::withoutMiddleware('throttle:60,1')->where(['match' => '[0-9]{1,18}'])->group(function () {
-            Route::get('conversations', ConversationController::class)->middleware('throttle:chat-reads')->name('conversations.index');
-            Route::get('matches/{match}/messages', [MessageController::class, 'index'])->middleware('throttle:chat-reads')->name('matches.messages.index');
-            Route::post('matches/{match}/messages', [MessageController::class, 'store'])->middleware('throttle:messages')->name('matches.messages.store');
-            Route::post('matches/{match}/read', ReadConversationController::class)->middleware('throttle:chat-reads')->name('matches.read');
+        Route::withoutMiddleware('throttle:60,1')->where(['conversation' => '[0-9]{1,18}'])->group(function () {
+            Route::middleware('throttle:chat-reads')->group(function () {
+                Route::get('conversations', ConversationController::class)->name('conversations.index');
+                Route::get('matches/{conversation}/messages', [MessageController::class, 'index'])->name('matches.messages.index');
+                Route::post('matches/{conversation}/read', ReadConversationController::class)->name('matches.read');
+            });
+            Route::post('matches/{conversation}/messages', [MessageController::class, 'store'])->middleware('throttle:messages')->name('matches.messages.store');
         });
     });
     Route::get('matches', MatchController::class)->name('matches.index');

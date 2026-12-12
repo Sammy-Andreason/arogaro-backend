@@ -7,6 +7,7 @@ use App\Models\Message;
 use App\Models\User;
 use App\Models\UserMatch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
@@ -34,12 +35,12 @@ class MessagesTest extends TestCase
     /**
      * @param  array<string, mixed>  $query
      */
-    private function listMessages(User $viewer, array $query = [], ?UserMatch $match = null): TestResponse
+    private function listMessages(User $viewer, array $query = [], ?UserMatch $match = null, ?string $token = null): TestResponse
     {
         $this->app['auth']->forgetGuards();
 
-        return $this->withToken($this->tokenFor($viewer))
-            ->getJson(route('matches.messages.index', ['match' => $match ?? $this->match, ...$query]));
+        return $this->withToken($token ?? $this->tokenFor($viewer))
+            ->getJson(route('matches.messages.index', ['conversation' => $match ?? $this->match, ...$query]));
     }
 
     /**
@@ -162,15 +163,13 @@ class MessagesTest extends TestCase
         $foreign = UserMatch::between(User::factory()->create(), User::factory()->create());
         Block::factory()->create(['blocker_id' => $this->sender->id, 'blocked_id' => $this->recipient->id]);
 
-        foreach ([[$this->recipient, $this->match], [$outsider, $foreign]] as [$viewer, $match]) {
+        $unknown = UserMatch::make()->forceFill(['id' => 999999]);
+
+        foreach ([[$this->recipient, $this->match], [$outsider, $foreign], [$this->sender, $unknown]] as [$viewer, $match]) {
             $this->listMessages($viewer, [], $match)
                 ->assertNotFound()
                 ->assertExactJson(['message' => "This conversation isn't available."]);
         }
-
-        $this->listMessages($this->sender, [], UserMatch::make()->forceFill(['id' => 999999]))
-            ->assertNotFound()
-            ->assertExactJson(['message' => "This conversation isn't available."]);
     }
 
     public function test_another_members_match_is_404(): void
@@ -197,27 +196,38 @@ class MessagesTest extends TestCase
 
     public function test_lists_messages_newest_first_and_pages_with_before(): void
     {
-        $messages = collect([...$this->messagesFrom($this->sender, 20), ...$this->messagesFrom($this->recipient, 15)]);
+        $messages = collect([...$this->messagesFrom($this->sender, 3), ...$this->messagesFrom($this->recipient, 2)]);
         $newestFirst = $messages->pluck('id')->sortDesc()->values();
 
-        $first = $this->listMessages($this->recipient)->assertOk()->assertJsonPath('meta.has_more', true);
-        $this->assertSame($newestFirst->take(30)->all(), $first->json('data.*.id'));
-
-        $second = $this->listMessages($this->recipient, ['before' => $first->json('data.29.id')])
+        $first = $this->listMessages($this->recipient, ['per_page' => 2])->assertOk()->assertJsonPath('meta.has_more', true);
+        $second = $this->listMessages($this->recipient, ['per_page' => 2, 'before' => $first->json('data.1.id')])
+            ->assertOk()->assertJsonPath('meta.has_more', true);
+        $third = $this->listMessages($this->recipient, ['per_page' => 2, 'before' => $second->json('data.1.id')])
             ->assertOk()->assertJsonPath('meta.has_more', false);
-        $this->assertSame($newestFirst->slice(30)->values()->all(), $second->json('data.*.id'));
+
+        $this->assertSame($newestFirst->all(), [...$first->json('data.*.id'), ...$second->json('data.*.id'), ...$third->json('data.*.id')]);
     }
 
     public function test_after_returns_newer_messages_oldest_first_and_pages_without_a_hole(): void
     {
         $cursor = $this->messagesFrom($this->sender, 1)[0];
-        $newer = collect($this->messagesFrom($this->recipient, 40))->pluck('id')->all();
+        $newer = collect($this->messagesFrom($this->recipient, 4))->pluck('id')->all();
 
-        $first = $this->listMessages($this->sender, ['after' => $cursor->id])->assertOk()->assertJsonPath('meta.has_more', true);
-        $second = $this->listMessages($this->sender, ['after' => $first->json('data.29.id')])
+        $first = $this->listMessages($this->sender, ['per_page' => 2, 'after' => $cursor->id])
+            ->assertOk()->assertJsonPath('meta.has_more', true);
+        $second = $this->listMessages($this->sender, ['per_page' => 2, 'after' => $first->json('data.1.id')])
             ->assertOk()->assertJsonPath('meta.has_more', false);
 
         $this->assertSame($newer, [...$first->json('data.*.id'), ...$second->json('data.*.id')]);
+    }
+
+    public function test_the_default_page_holds_the_configured_number_of_messages(): void
+    {
+        $this->messagesFrom($this->sender, config('chat.per_page') + 1);
+
+        $this->listMessages($this->sender)->assertOk()
+            ->assertJsonCount(config('chat.per_page'), 'data')
+            ->assertJsonPath('meta.has_more', true);
     }
 
     public function test_per_page_is_bounded(): void
@@ -279,27 +289,41 @@ class MessagesTest extends TestCase
 
     public function test_sending_is_limited_per_minute(): void
     {
+        config(['chat.messages_per_minute' => 2]);
         $token = $this->tokenFor($this->sender);
-        $limit = config('chat.messages_per_minute');
 
-        foreach (range(1, $limit) as $ignored) {
-            $this->send($this->sender, ['type' => 'text', 'body' => 'Hi'], token: $token)->assertCreated();
-        }
-
+        $this->send($this->sender, ['type' => 'text', 'body' => 'Hi'], token: $token)->assertCreated();
+        $this->send($this->sender, ['type' => 'text', 'body' => 'Hi'], token: $token)->assertCreated();
         $this->send($this->sender, ['type' => 'text', 'body' => 'Hi'], token: $token)->assertTooManyRequests();
-        $this->assertDatabaseCount('messages', $limit);
+
+        $this->assertDatabaseCount('messages', 2);
+    }
+
+    public function test_reading_is_limited_per_minute(): void
+    {
+        config(['chat.chat_reads_per_minute' => 2]);
+        $token = $this->tokenFor($this->sender);
+
+        $this->listMessages($this->sender, token: $token)->assertOk();
+        $this->listMessages($this->sender, token: $token)->assertOk();
+        $this->listMessages($this->sender, token: $token)->assertTooManyRequests();
     }
 
     public function test_chat_does_not_spend_the_general_api_budget(): void
     {
-        $token = $this->tokenFor($this->sender);
+        $limiters = [
+            'conversations.index' => 'throttle:chat-reads',
+            'matches.messages.index' => 'throttle:chat-reads',
+            'matches.messages.store' => 'throttle:messages',
+            'matches.read' => 'throttle:chat-reads',
+        ];
 
-        foreach (range(1, 70) as $ignored) {
-            $this->app['auth']->forgetGuards();
-            $this->withToken($token)->getJson(route('matches.messages.index', $this->match))->assertOk();
+        foreach ($limiters as $name => $limiter) {
+            $route = Route::getRoutes()->getByName($name);
+            $middleware = array_diff($route->gatherMiddleware(), $route->excludedMiddleware());
+
+            $this->assertNotContains('throttle:60,1', $middleware, $name);
+            $this->assertContains($limiter, $middleware, $name);
         }
-
-        $this->app['auth']->forgetGuards();
-        $this->withToken($token)->getJson(route('me.show'))->assertOk();
     }
 }

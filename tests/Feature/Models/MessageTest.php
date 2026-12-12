@@ -9,6 +9,7 @@ use App\Models\Message;
 use App\Models\User;
 use App\Models\UserMatch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -89,6 +90,22 @@ class MessageTest extends TestCase
         $this->assertSame($first->id, $repeat->id);
         $this->assertSame('First try', $repeat->body);
         $this->assertDatabaseCount('messages', 1);
+    }
+
+    public function test_a_client_id_used_in_another_match_is_rejected(): void
+    {
+        [$sender, $recipient, $other] = User::factory()->count(3)->create()->all();
+        $match = UserMatch::between($sender, $recipient);
+        $clientId = fake()->uuid();
+        $sender->sendMessage(UserMatch::between($sender, $other), MessageType::Text, 'Hi', clientId: $clientId);
+
+        $this->assertThrows(
+            fn () => $sender->sendMessage($match, MessageType::Text, 'Hi', clientId: $clientId),
+            ValidationException::class,
+            'This message was already sent in another conversation.',
+        );
+
+        $this->assertSame(0, $match->messages()->count());
     }
 
     public function test_the_same_client_id_from_two_senders_makes_two_messages(): void

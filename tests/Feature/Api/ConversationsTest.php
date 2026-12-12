@@ -3,13 +3,10 @@
 namespace Tests\Feature\Api;
 
 use App\Models\Block;
-use App\Models\Interest;
 use App\Models\Message;
-use App\Models\Photo;
 use App\Models\User;
 use App\Models\UserMatch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -32,18 +29,6 @@ class ConversationsTest extends TestCase
         $this->app['auth']->forgetGuards();
 
         return $this->withToken($this->tokenFor($viewer))->getJson(route('conversations.index', $query));
-    }
-
-    /**
-     * Match the viewer with a new member who has one approved photo and one interest.
-     */
-    private function matchWithNewMember(User $viewer, ?User $member = null): UserMatch
-    {
-        $member ??= User::factory()->create();
-        Photo::factory()->approved()->for($member)->create();
-        $member->interests()->attach(Interest::factory()->create());
-
-        return UserMatch::factory()->create(['user_one_id' => $viewer->id, 'user_two_id' => $member->id]);
     }
 
     private function message(UserMatch $match, User $sender): Message
@@ -89,15 +74,7 @@ class ConversationsTest extends TestCase
         $this->assertSame(1, $response->json('meta.current_page'));
         $this->assertCount(1, $response->json('data.0.member.photos'));
 
-        $countQueries = function () use ($viewer): int {
-            $queries = 0;
-            DB::listen(function () use (&$queries): void {
-                $queries++;
-            });
-            $this->listConversations($viewer)->assertOk();
-
-            return $queries;
-        };
+        $countQueries = fn (): int => $this->queriesDuring(fn () => $this->listConversations($viewer)->assertOk());
 
         $withTwo = $countQueries();
         foreach (range(1, 3) as $ignored) {
@@ -117,7 +94,6 @@ class ConversationsTest extends TestCase
         $this->message($match, $member);
         $last = $this->message($match, $viewer);
 
-        $this->assertSame($last->id, $match->latestMessage()->value('id'));
         $this->listConversations($viewer)->assertOk()->assertJsonPath('data.0.last_message.id', $last->id);
     }
 

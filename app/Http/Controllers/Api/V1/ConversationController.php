@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\PaginatedRequest;
 use App\Http\Resources\ConversationResource;
-use App\Models\Message;
 use App\Models\UserMatch;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -13,8 +12,7 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 class ConversationController extends Controller
 {
     /**
-     * The viewer's visible matches that have at least one message, latest message first, each with the other member's
-     * card, the latest message and how many messages the viewer has not read. Onboarded members only.
+     * The viewer's visible matches with at least one message, latest message first.
      */
     public function __invoke(PaginatedRequest $request): AnonymousResourceCollection
     {
@@ -24,7 +22,8 @@ class ConversationController extends Controller
             ->has('messages')
             ->with('latestMessage')
             ->withCount(['messages as unread_count' => fn (Builder $messages) => $messages->unreadFor($viewer)])
-            ->orderByDesc(Message::select('id')->whereColumn('match_id', 'matches.id')->orderByDesc('id')->limit(1))
+            ->withMax('messages', 'id')
+            ->orderByDesc('messages_max_id')
             ->paginate($request->perPage())
             ->withQueryString();
 

@@ -25,7 +25,7 @@ return new class extends Migration
 
             $table->index(['match_id', 'id']);
             $table->unique(['sender_id', 'client_id']);
-            $table->index(['match_id', 'sender_id', 'read_at']);
+            $table->index(['match_id', 'read_at', 'sender_id']);
         });
     }
 

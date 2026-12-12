@@ -359,6 +359,7 @@ class User extends Authenticatable
      * re-read of the first message would then fail.
      *
      * @throws ConversationUnavailable when the match is not visible to this member
+     * @throws ValidationException when the `clientId` was already used for a message in another match
      */
     public function sendMessage(
         UserMatch $match,
@@ -372,10 +373,16 @@ class User extends Authenticatable
             throw new ConversationUnavailable;
         }
 
-        return $this->messagesSent()->createOrFirst(
+        $message = $this->messagesSent()->createOrFirst(
             ['client_id' => $clientId],
             ['match_id' => $match->id, 'type' => $type, 'body' => $body, 'duration' => $duration],
         );
+
+        if ($message->match_id !== $match->id) {
+            throw ValidationException::withMessages(['client_id' => 'This message was already sent in another conversation.']);
+        }
+
+        return $message;
     }
 
     /**

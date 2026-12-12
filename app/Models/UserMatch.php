@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\AccountStatus;
 use App\Http\Resources\MatchResource;
+use Carbon\CarbonInterface;
 use Database\Factories\UserMatchFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -98,19 +99,39 @@ class UserMatch extends Model
     }
 
     /**
+     * One page of the conversation, paged by message id. Without `after`, the newest messages (older than `before`
+     * when given), newest first; with `after`, the oldest messages newer than it, oldest first, so a client catching up
+     * repeats the call with the last id until `has_more` is false.
+     *
+     * @return array{messages: Collection<int, Message>, has_more: bool}
+     */
+    public function messagesPage(?int $before, ?int $after, int $perPage): array
+    {
+        $query = $this->messages()->limit($perPage + 1);
+
+        if ($after !== null) {
+            $query->where('id', '>', $after)->orderBy('id');
+        } else {
+            $query->when($before, fn (Builder $messages, int $before) => $messages->where('id', '<', $before))->orderByDesc('id');
+        }
+
+        $messages = $query->get();
+
+        return ['messages' => $messages->take($perPage), 'has_more' => $messages->count() > $perPage];
+    }
+
+    /**
      * Mark the messages a member has received in this match as read, up to and including a message id. Messages that
-     * arrive after that id stay unread, so nothing is marked read before the member has seen it. The sender is matched
-     * by equality (a match has two members) so the `(match_id, sender_id, read_at)` index serves the whole lookup.
+     * arrive after that id stay unread, so nothing is marked read before the member has seen it.
      *
      * @return int how many messages were marked read
      */
-    public function markReadBy(User $reader, int $upTo): int
+    public function markReadBy(User $reader, int $upTo, ?CarbonInterface $at = null): int
     {
         return $this->messages()
-            ->where('sender_id', $this->user_one_id === $reader->id ? $this->user_two_id : $this->user_one_id)
-            ->whereNull('read_at')
+            ->unreadFor($reader)
             ->where('id', '<=', $upTo)
-            ->update(['read_at' => now()]);
+            ->update(['read_at' => $at ?? now()]);
     }
 
     #[Scope]

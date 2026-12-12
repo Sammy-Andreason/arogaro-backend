@@ -4,12 +4,10 @@ namespace Tests\Feature\Api;
 
 use App\Enums\AccountStatus;
 use App\Models\Block;
-use App\Models\Interest;
 use App\Models\Photo;
 use App\Models\User;
 use App\Models\UserMatch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -32,18 +30,6 @@ class MatchesTest extends TestCase
         $this->app['auth']->forgetGuards();
 
         return $this->withToken($this->tokenFor($viewer))->getJson(route('matches.index', $query));
-    }
-
-    /**
-     * Match the viewer with a new member who has one approved photo and one interest.
-     */
-    private function matchWithNewMember(User $viewer, ?User $member = null): UserMatch
-    {
-        $member ??= User::factory()->create();
-        Photo::factory()->approved()->for($member)->create();
-        $member->interests()->attach(Interest::factory()->create());
-
-        return UserMatch::factory()->create(['user_one_id' => $viewer->id, 'user_two_id' => $member->id]);
     }
 
     public function test_requires_token(): void
@@ -151,15 +137,7 @@ class MatchesTest extends TestCase
         $addMatches(2);
         $this->listMatches($viewer)->assertOk();
 
-        $countQueries = function () use ($viewer): int {
-            $queries = 0;
-            DB::listen(function () use (&$queries): void {
-                $queries++;
-            });
-            $this->listMatches($viewer)->assertOk();
-
-            return $queries;
-        };
+        $countQueries = fn (): int => $this->queriesDuring(fn () => $this->listMatches($viewer)->assertOk());
 
         $withTwo = $countQueries();
         $addMatches(4);
