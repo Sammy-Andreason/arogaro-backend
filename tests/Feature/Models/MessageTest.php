@@ -102,6 +102,11 @@ class MessageTest extends TestCase
         $this->assertSame($first->id, $repeat->id);
         $this->assertSame('First try', $repeat->body);
         $this->assertDatabaseCount('messages', 1);
+
+        $upperCaseRepeat = $this->sender->sendMessage($this->match, MessageType::Text, 'Retry', clientId: strtoupper($clientId));
+
+        $this->assertSame($first->id, $upperCaseRepeat->id);
+        $this->assertDatabaseCount('messages', 1);
     }
 
     public function test_a_client_id_used_in_another_match_is_rejected(): void

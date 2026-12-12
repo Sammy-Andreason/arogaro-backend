@@ -14,17 +14,6 @@ use Illuminate\Validation\Rule;
 class StoreMessageRequest extends FormRequest
 {
     /**
-     * Lowercase `client_id`: iOS sends UUIDs in upper case, and databases differ on whether case counts for storage and
-     * uniqueness, so one retry in either case must find the same message.
-     */
-    protected function prepareForValidation(): void
-    {
-        if (is_string($this->input('client_id'))) {
-            $this->merge(['client_id' => strtolower($this->input('client_id'))]);
-        }
-    }
-
-    /**
      * @return array<string, array<int, mixed>>
      */
     public function rules(): array

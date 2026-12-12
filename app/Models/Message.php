@@ -130,6 +130,8 @@ class Message extends Model
      * first. A repeated `clientId` returns the sender's first message with `wasRecentlyCreated` false: a retry that
      * carries a file finds it before anything is stored, and one that loses the insert race has its new file deleted, so
      * no file outlives its row. Without a `clientId` every call inserts, because null never collides in the unique index.
+     * The `clientId` is stored lower-cased (iOS sends UUIDs in upper case, and databases differ on whether case counts
+     * for uniqueness), so a retry in either case finds the same message.
      *
      * Text needs a body; an image needs a file; a voice note needs a file and a duration of 1 to `chat.voice_max_seconds`
      * seconds. Only text keeps a body and only a voice note keeps a duration. Whether the sender may write in the match
@@ -153,6 +155,8 @@ class Message extends Model
         ?string $clientId,
     ): self {
         self::ensureHasContent($type, $body, $file, $duration);
+
+        $clientId = $clientId === null ? null : strtolower($clientId);
 
         $message = $file !== null && $clientId !== null
             ? $sender->messagesSent()->where('client_id', $clientId)->first()

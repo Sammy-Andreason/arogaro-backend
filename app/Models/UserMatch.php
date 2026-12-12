@@ -189,6 +189,22 @@ class UserMatch extends Model
         $matches->map(fn (self $match): User => $match->otherUser($viewer))->load(['approvedPhotos', 'interests']);
     }
 
+    /**
+     * Set each match's `latestMessage` relation from its `messages_max_id` (selected with `withMax('messages', 'id')`),
+     * in one query by id rather than through a latest-of-many relation that would recompute the maximum over every
+     * conversation's history.
+     *
+     * @param  Collection<int, self>  $matches
+     */
+    public static function loadLatestMessagesFor(Collection $matches): void
+    {
+        $latestMessages = Message::findMany($matches->pluck('messages_max_id'))->keyBy('match_id');
+
+        foreach ($matches as $match) {
+            $match->setRelation('latestMessage', $latestMessages->get($match->id));
+        }
+    }
+
     public function otherUser(User $user): User
     {
         return $this->user_one_id === $user->id ? $this->userTwo : $this->userOne;
