@@ -2,10 +2,13 @@
 
 namespace App\Providers;
 
+use App\Exceptions\ConversationUnavailable;
+use App\Models\UserMatch;
 use App\Rules\BhutanPhoneNumber;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -40,6 +43,15 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('reports', fn (Request $request): Limit => Limit::perHour(config('safety.reports_per_hour'))
             ->by('reports:'.($request->user()?->id ?: $request->ip())));
+
+        RateLimiter::for('messages', fn (Request $request): Limit => Limit::perMinute(config('chat.messages_per_minute'))
+            ->by('messages:'.($request->user()?->id ?: $request->ip())));
+
+        RateLimiter::for('chat-reads', fn (Request $request): Limit => Limit::perMinute(config('chat.chat_reads_per_minute'))
+            ->by('chat-reads:'.($request->user()?->id ?: $request->ip())));
+
+        Route::bind('match', fn (string $value): UserMatch => UserMatch::visibleTo(request()->user())->find($value)
+            ?? throw new ConversationUnavailable);
     }
 
     /**
