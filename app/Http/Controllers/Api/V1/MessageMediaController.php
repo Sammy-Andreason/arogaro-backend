@@ -15,6 +15,6 @@ class MessageMediaController extends Controller
      */
     public function __invoke(UserMatch $conversation, int $message): BinaryFileResponse
     {
-        return $conversation->messages()->whereNotNull('media_path')->findOrFail($message)->mediaResponse();
+        return $conversation->messages()->findOrFail($message)->mediaResponse(cacheable: true);
     }
 }

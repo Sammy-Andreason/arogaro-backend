@@ -204,7 +204,10 @@ class MessageMediaTest extends TestCase
         $voice = Message::find($this->send($this->sender, ['type' => 'voice', 'voice' => $this->voiceNote(), 'duration' => 2])->json('data.id'));
 
         foreach ([$this->sender, $this->recipient] as $member) {
-            $response = $this->fetchMedia($member, $image)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+            $response = $this->fetchMedia($member, $image)
+                ->assertOk()
+                ->assertHeader('Content-Type', 'image/jpeg')
+                ->assertHeader('X-Content-Type-Options', 'nosniff');
             $this->assertEqualsCanonicalizing(
                 ['private', 'max-age=31536000', 'immutable'],
                 explode(', ', $response->headers->get('Cache-Control')),

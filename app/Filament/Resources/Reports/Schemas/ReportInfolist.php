@@ -2,13 +2,18 @@
 
 namespace App\Filament\Resources\Reports\Schemas;
 
+use App\Enums\MessageType;
 use App\Filament\Resources\Users\UserResource;
+use App\Models\Message;
 use App\Models\Report;
 use App\Models\User;
+use Filament\Infolists\Components\ImageEntry;
+use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
-use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\FontWeight;
+use Illuminate\Database\Eloquent\Collection;
 
 class ReportInfolist
 {
@@ -27,15 +32,47 @@ class ReportInfolist
 
     /**
      * The messages between the two members, read-only, so staff can judge the report. Shown even when a block hides
-     * the conversation from the members themselves.
+     * the conversation from the members themselves. Filament reads the state many times per render, hence `once()`.
      */
     private static function conversationSection(): Section
     {
         return Section::make('Conversation')
             ->columnSpanFull()
             ->schema([
-                View::make('filament.reports.conversation')
-                    ->viewData(fn (Report $record): array => ['messages' => $record->conversation()]),
+                RepeatableEntry::make('conversation')
+                    ->hiddenLabel()
+                    ->state(fn (Report $record): Collection => once(fn (): Collection => $record->conversation()))
+                    ->placeholder('These members have no messages.')
+                    ->columns(2)
+                    ->schema([
+                        TextEntry::make('sender.name')
+                            ->hiddenLabel()
+                            ->weight(FontWeight::Bold),
+                        TextEntry::make('created_at')
+                            ->hiddenLabel()
+                            ->dateTime()
+                            ->color('gray'),
+                        TextEntry::make('body')
+                            ->hiddenLabel()
+                            ->visible(fn (Message $record): bool => $record->type === MessageType::Text)
+                            ->columnSpanFull(),
+                        ImageEntry::make('image')
+                            ->hiddenLabel()
+                            ->visible(fn (Message $record): bool => $record->type === MessageType::Image)
+                            ->state(fn (Message $record): string => route('filament.admin.messages.media', $record))
+                            ->url(fn (Message $record): string => route('filament.admin.messages.media', $record))
+                            ->openUrlInNewTab()
+                            ->imageHeight('12rem')
+                            ->columnSpanFull(),
+                        TextEntry::make('voice_note')
+                            ->hiddenLabel()
+                            ->visible(fn (Message $record): bool => $record->type === MessageType::Voice)
+                            ->state(fn (Message $record): string => sprintf('Voice note (%d:%02d)', intdiv((int) $record->duration, 60), (int) $record->duration % 60))
+                            ->url(fn (Message $record): string => route('filament.admin.messages.media', $record))
+                            ->openUrlInNewTab()
+                            ->color('primary')
+                            ->columnSpanFull(),
+                    ]),
             ]);
     }
 

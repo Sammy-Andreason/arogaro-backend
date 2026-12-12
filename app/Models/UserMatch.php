@@ -100,6 +100,16 @@ class UserMatch extends Model
     }
 
     /**
+     * The latest messages of the conversation, oldest first.
+     *
+     * @return Collection<int, Message>
+     */
+    public function latestMessages(int $count): Collection
+    {
+        return $this->messages()->orderByDesc('id')->limit($count)->get()->reverse()->values();
+    }
+
+    /**
      * One page of the conversation, paged by message id. Without `after`, the newest messages (older than `before`
      * when given), newest first; with `after`, the oldest messages newer than it, oldest first, so a client catching up
      * repeats the call with the last id until `has_more` is false.

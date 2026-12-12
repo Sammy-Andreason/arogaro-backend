@@ -9,6 +9,7 @@ use App\Models\Message;
 use App\Models\Report;
 use App\Models\User;
 use App\Models\UserMatch;
+use Database\Factories\MessageFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
@@ -39,16 +40,31 @@ class ReportConversationTest extends TestCase
         return Livewire::test(ViewReport::class, ['record' => $report->getRouteKey()]);
     }
 
+    /**
+     * A report filed by the reporter against the reported member.
+     */
+    private function fileReport(): Report
+    {
+        return Report::factory()->create(['reporter_id' => $this->reporter->id, 'reported_id' => $this->reported->id]);
+    }
+
+    /**
+     * A factory for messages from the sender in the match.
+     */
+    private function messages(UserMatch $match, User $sender): MessageFactory
+    {
+        return Message::factory()->for($match, 'match')->state(['sender_id' => $sender->id]);
+    }
+
     public function test_the_report_page_shows_the_conversation_between_the_two_members(): void
     {
         $match = UserMatch::between($this->reporter, $this->reported);
-        Message::factory()->for($match, 'match')->create(['sender_id' => $this->reported->id, 'body' => 'First <script>alert(1)</script>']);
-        $image = Message::factory()->image()->for($match, 'match')->create(['sender_id' => $this->reporter->id]);
-        $voice = Message::factory()->voice()->for($match, 'match')->create(['sender_id' => $this->reported->id, 'duration' => 12]);
-        Message::factory()->for($match, 'match')->create(['sender_id' => $this->reporter->id, 'body' => 'Last word']);
-        $report = Report::factory()->create(['reporter_id' => $this->reporter->id, 'reported_id' => $this->reported->id]);
+        $this->messages($match, $this->reported)->create(['body' => 'First <script>alert(1)</script>']);
+        $image = $this->messages($match, $this->reporter)->image()->create();
+        $voice = $this->messages($match, $this->reported)->voice()->create(['duration' => 12]);
+        $this->messages($match, $this->reporter)->create(['body' => 'Last word']);
 
-        $this->viewReport($report)
+        $this->viewReport($this->fileReport())
             ->assertOk()
             ->assertSeeInOrder(['Conversation', 'Tashi', 'First', 'Karma', 'Tashi', 'Voice note (0:12)', 'Karma', 'Last word'])
             ->assertDontSee('<script>alert(1)</script>', false)
@@ -58,9 +74,16 @@ class ReportConversationTest extends TestCase
             ->assertDontSee($image->mediaUrl(), false);
     }
 
+    public function test_a_voice_note_without_a_duration_still_renders(): void
+    {
+        $this->messages(UserMatch::between($this->reporter, $this->reported), $this->reported)->voice()->create(['duration' => null]);
+
+        $this->viewReport($this->fileReport())->assertOk()->assertSee('Voice note (0:00)');
+    }
+
     public function test_the_section_says_so_when_there_is_no_conversation(): void
     {
-        $report = Report::factory()->create(['reporter_id' => $this->reporter->id, 'reported_id' => $this->reported->id]);
+        $report = $this->fileReport();
 
         $this->viewReport($report)->assertOk()->assertSee('These members have no messages.');
 
@@ -72,12 +95,11 @@ class ReportConversationTest extends TestCase
     public function test_messages_with_other_members_are_not_shown(): void
     {
         $third = User::factory()->create();
-        Message::factory()->for(UserMatch::between($this->reporter, $third), 'match')->create(['sender_id' => $this->reporter->id, 'body' => 'Reporter elsewhere']);
-        Message::factory()->for(UserMatch::between($this->reported, $third), 'match')->create(['sender_id' => $this->reported->id, 'body' => 'Reported elsewhere']);
-        Message::factory()->for(UserMatch::between($this->reporter, $this->reported), 'match')->create(['sender_id' => $this->reported->id, 'body' => 'Between them']);
-        $report = Report::factory()->create(['reporter_id' => $this->reporter->id, 'reported_id' => $this->reported->id]);
+        $this->messages(UserMatch::between($this->reporter, $third), $this->reporter)->create(['body' => 'Reporter elsewhere']);
+        $this->messages(UserMatch::between($this->reported, $third), $this->reported)->create(['body' => 'Reported elsewhere']);
+        $this->messages(UserMatch::between($this->reporter, $this->reported), $this->reported)->create(['body' => 'Between them']);
 
-        $this->viewReport($report)
+        $this->viewReport($this->fileReport())
             ->assertSee('Between them')
             ->assertDontSee('Reporter elsewhere')
             ->assertDontSee('Reported elsewhere');
@@ -85,8 +107,7 @@ class ReportConversationTest extends TestCase
 
     public function test_the_conversation_shows_after_report_and_block(): void
     {
-        $match = UserMatch::between($this->reporter, $this->reported);
-        Message::factory()->for($match, 'match')->create(['sender_id' => $this->reported->id, 'body' => 'Unwanted message']);
+        $this->messages(UserMatch::between($this->reporter, $this->reported), $this->reported)->create(['body' => 'Unwanted message']);
 
         $report = $this->reporter->report($this->reported->id, ReportReason::Harassment, null, alsoBlock: true);
 
@@ -97,32 +118,38 @@ class ReportConversationTest extends TestCase
 
     public function test_the_conversation_is_the_latest_messages_oldest_first(): void
     {
-        $match = UserMatch::between($this->reporter, $this->reported);
-        $messages = Message::factory()->count(102)->for($match, 'match')->create(['sender_id' => $this->reported->id]);
-        $report = Report::factory()->create(['reporter_id' => $this->reporter->id, 'reported_id' => $this->reported->id]);
+        config(['chat.report_conversation_length' => 2]);
+        $messages = $this->messages(UserMatch::between($this->reporter, $this->reported), $this->reported)->count(4)->create();
 
-        $this->assertSame($messages->skip(2)->pluck('id')->all(), $report->conversation()->pluck('id')->all());
+        $this->assertSame($messages->skip(2)->pluck('id')->all(), $this->fileReport()->conversation()->pluck('id')->all());
     }
 
-    public function test_staff_can_fetch_message_media_and_members_cannot_use_the_staff_route(): void
+    public function test_members_and_guests_cannot_use_the_staff_media_route(): void
     {
-        $match = UserMatch::between($this->reporter, $this->reported);
-        $image = Message::factory()->image()->for($match, 'match')->create(['sender_id' => $this->reported->id]);
-        $text = Message::factory()->for($match, 'match')->create(['sender_id' => $this->reported->id]);
+        $image = $this->messages(UserMatch::between($this->reporter, $this->reported), $this->reported)->image()->create();
         Message::mediaDisk()->put($image->media_path, 'jpeg-bytes');
         $url = route('filament.admin.messages.media', $image);
 
         $this->get($url)->assertRedirect('/admin/login');
-
         $this->withToken($this->tokenFor($this->reporter))->get($url)->assertRedirect('/admin/login');
-        $this->app['auth']->forgetGuards();
-        $this->flushHeaders();
+    }
 
+    public function test_staff_can_fetch_message_media(): void
+    {
+        $match = UserMatch::between($this->reporter, $this->reported);
+        $image = $this->messages($match, $this->reported)->image()->create();
+        $text = $this->messages($match, $this->reported)->create();
+        Message::mediaDisk()->put($image->media_path, 'jpeg-bytes');
         $this->actingAs(Admin::factory()->create(), 'admin');
 
-        $response = $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $response = $this->get(route('filament.admin.messages.media', $image))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'image/jpeg')
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->assertEqualsCanonicalizing(['no-store', 'private'], explode(', ', $response->headers->get('Cache-Control')));
         $this->assertSame('jpeg-bytes', $response->streamedContent());
 
         $this->get(route('filament.admin.messages.media', $text))->assertNotFound();
+        $this->get(route('filament.admin.messages.media', $text->id + 1000))->assertNotFound();
     }
 }

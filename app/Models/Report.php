@@ -88,23 +88,11 @@ class Report extends Model
      */
     public function conversation(): Collection
     {
-        if ($this->reporter_id === null || $this->reported_id === null) {
-            return new Collection;
-        }
+        $match = $this->reporter_id === null || $this->reported_id === null
+            ? null
+            : UserMatch::forPair($this->reporter_id, $this->reported_id)->first();
 
-        $match = UserMatch::forPair($this->reporter_id, $this->reported_id)->first();
-
-        if ($match === null) {
-            return new Collection;
-        }
-
-        return $match->messages()
-            ->with('sender')
-            ->orderByDesc('id')
-            ->limit(config('chat.report_conversation_length'))
-            ->get()
-            ->reverse()
-            ->values();
+        return $match?->latestMessages((int) config('chat.report_conversation_length'))->load('sender') ?? new Collection;
     }
 
     #[Scope]

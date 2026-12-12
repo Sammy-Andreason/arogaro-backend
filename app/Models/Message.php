@@ -84,12 +84,13 @@ class Message extends Model
 
     /**
      * The image or voice note as a file download. A `BinaryFileResponse` answers `Range` requests with 206 (iOS audio
-     * playback asks for byte ranges), which `Storage::response()` does not. The bytes never change, so the response is
-     * privately cacheable for good. Shared by the member and the staff media routes.
+     * playback asks for byte ranges), which `Storage::response()` does not. The bytes never change, so a cacheable
+     * response is privately cacheable for good; otherwise the browser is told not to store it. `nosniff` keeps a
+     * browser from reading a member-supplied file as anything but its declared type.
      *
      * @throws NotFoundHttpException When the message has no media or its file is missing.
      */
-    public function mediaResponse(): BinaryFileResponse
+    public function mediaResponse(bool $cacheable): BinaryFileResponse
     {
         abort_if($this->media_path === null, 404);
 
@@ -97,11 +98,17 @@ class Message extends Model
 
         abort_unless(is_file($path), 404);
 
-        return response()
-            ->file($path, ['Content-Type' => $this->type->contentType()])
-            ->setPrivate()
-            ->setMaxAge(31536000)
-            ->setImmutable();
+        $response = response()
+            ->file($path, ['Content-Type' => $this->type->contentType(), 'X-Content-Type-Options' => 'nosniff'])
+            ->setPrivate();
+
+        if ($cacheable) {
+            return $response->setMaxAge(31536000)->setImmutable();
+        }
+
+        $response->headers->addCacheControlDirective('no-store');
+
+        return $response;
     }
 
     /**
