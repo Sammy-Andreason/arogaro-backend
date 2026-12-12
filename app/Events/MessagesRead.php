@@ -30,7 +30,7 @@ class MessagesRead implements ShouldBroadcastNow, ShouldRescue
      */
     public function broadcastOn(): array
     {
-        return [new PrivateChannel('members.'.$this->match->otherMemberId($this->reader->id))];
+        return [new PrivateChannel(User::memberChannel($this->match->otherMemberId($this->reader->id)))];
     }
 
     public function broadcastAs(): string

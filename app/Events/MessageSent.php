@@ -3,6 +3,7 @@
 namespace App\Events;
 
 use App\Models\Message;
+use App\Models\User;
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Contracts\Broadcasting\ShouldRescue;
@@ -23,7 +24,7 @@ class MessageSent implements ShouldBroadcastNow, ShouldRescue
      */
     public function broadcastOn(): array
     {
-        return [new PrivateChannel('members.'.$this->message->match->otherMemberId($this->message->sender_id))];
+        return [new PrivateChannel(User::memberChannel($this->message->match->otherMemberId($this->message->sender_id)))];
     }
 
     public function broadcastAs(): string

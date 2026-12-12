@@ -106,6 +106,15 @@ class User extends Authenticatable
     }
 
     /**
+     * The name of a member's private broadcast channel (without the `private-` prefix). The registration in
+     * `routes/channels.php` matches it.
+     */
+    public static function memberChannel(int $memberId): string
+    {
+        return 'members.'.$memberId;
+    }
+
+    /**
      * @return HasMany<Photo, $this>
      */
     public function photos(): HasMany

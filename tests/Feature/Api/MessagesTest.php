@@ -9,6 +9,7 @@ use App\Models\Message;
 use App\Models\User;
 use App\Models\UserMatch;
 use Illuminate\Broadcasting\BroadcastException;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\Broadcaster;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Broadcast;
@@ -17,6 +18,7 @@ use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Mockery;
 use Tests\TestCase;
 
 class MessagesTest extends TestCase
@@ -337,15 +339,13 @@ class MessagesTest extends TestCase
 
     public function test_sending_broadcasts_to_the_recipient_only(): void
     {
-        Event::fake([MessageSent::class, MessagesRead::class]);
+        Event::fake(MessageSent::class);
 
         $id = $this->send($this->sender, ['type' => 'text', 'body' => 'Kuzuzangpo la'])->assertCreated()->json('data.id');
 
         Event::assertDispatchedTimes(MessageSent::class, 1);
         Event::assertDispatched(MessageSent::class, function (MessageSent $event) use ($id): bool {
-            $channels = array_map(fn ($channel): string => $channel->name, $event->broadcastOn());
-
-            return $channels === ["private-members.{$this->recipient->id}"]
+            return $event->broadcastOn() == [new PrivateChannel("members.{$this->recipient->id}")]
                 && $event->broadcastAs() === 'message.sent'
                 && $event->broadcastWith() === ['id' => $id, 'match_id' => $this->match->id, 'sender_id' => $this->sender->id];
         });
@@ -353,7 +353,7 @@ class MessagesTest extends TestCase
 
     public function test_a_2000_character_dzongkha_message_is_stored_whole_and_broadcast_thin(): void
     {
-        Event::fake([MessageSent::class, MessagesRead::class]);
+        Event::fake(MessageSent::class);
         $body = str_repeat('ཀ', config('chat.message_max_length'));
 
         $this->send($this->sender, ['type' => 'text', 'body' => $body])->assertCreated()->assertJsonPath('data.body', $body);
@@ -368,7 +368,7 @@ class MessagesTest extends TestCase
 
     public function test_a_client_id_repeat_does_not_broadcast_again(): void
     {
-        Event::fake([MessageSent::class, MessagesRead::class]);
+        Event::fake(MessageSent::class);
         $data = ['type' => 'text', 'body' => 'Hello', 'client_id' => (string) Str::uuid()];
 
         $this->send($this->sender, $data)->assertCreated();
@@ -379,23 +379,21 @@ class MessagesTest extends TestCase
 
     public function test_marking_read_tells_the_sender_once(): void
     {
-        Event::fake([MessageSent::class, MessagesRead::class]);
+        Event::fake(MessagesRead::class);
         [, $second] = $this->messagesFrom($this->sender, 2);
 
-        $this->markRead($this->recipient, $second->id)->assertOk();
+        $readAt = $this->markRead($this->recipient, $second->id)->assertOk()->json('data.read_at');
         $this->markRead($this->recipient, $second->id)->assertOk();
 
         Event::assertDispatchedTimes(MessagesRead::class, 1);
-        Event::assertDispatched(MessagesRead::class, function (MessagesRead $event) use ($second): bool {
-            $channels = array_map(fn ($channel): string => $channel->name, $event->broadcastOn());
-
-            return $channels === ["private-members.{$this->sender->id}"]
+        Event::assertDispatched(MessagesRead::class, function (MessagesRead $event) use ($second, $readAt): bool {
+            return $event->broadcastOn() == [new PrivateChannel("members.{$this->sender->id}")]
                 && $event->broadcastAs() === 'messages.read'
                 && $event->broadcastWith() === [
                     'match_id' => $this->match->id,
                     'reader_id' => $this->recipient->id,
                     'up_to' => $second->id,
-                    'read_at' => now()->toIso8601String(),
+                    'read_at' => $readAt,
                 ];
         });
     }
@@ -403,23 +401,8 @@ class MessagesTest extends TestCase
     public function test_a_failing_broadcaster_does_not_fail_the_send(): void
     {
         Exceptions::fake();
-        Broadcast::extend('failing', fn (): Broadcaster => new class implements Broadcaster
-        {
-            public function auth($request): mixed
-            {
-                return null;
-            }
-
-            public function validAuthenticationResponse($request, $result): mixed
-            {
-                return null;
-            }
-
-            public function broadcast(array $channels, $event, array $payload = []): void
-            {
-                throw new BroadcastException('The WebSocket server is down.');
-            }
-        });
+        Broadcast::extend('failing', fn (): Broadcaster => Mockery::mock(Broadcaster::class)
+            ->shouldReceive('broadcast')->andThrow(new BroadcastException('The WebSocket server is down.'))->getMock());
         config(['broadcasting.connections.failing' => ['driver' => 'failing'], 'broadcasting.default' => 'failing']);
 
         $this->send($this->sender, ['type' => 'text', 'body' => 'Hello'])->assertCreated();

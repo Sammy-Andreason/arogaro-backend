@@ -192,7 +192,7 @@ class UserMatch extends Model
 
     public function otherUser(User $user): User
     {
-        return $this->user_one_id === $user->id ? $this->userTwo : $this->userOne;
+        return $this->otherMemberId($user->id) === $this->user_one_id ? $this->userOne : $this->userTwo;
     }
 
     /**

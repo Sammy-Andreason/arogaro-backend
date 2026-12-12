@@ -19,8 +19,7 @@ php artisan reverb:start         # in a second terminal: the WebSocket server fo
 ```
 
 `.env.example` broadcasts over Reverb (`BROADCAST_CONNECTION=reverb`); fill in `REVERB_APP_ID`, `REVERB_APP_KEY` and
-`REVERB_APP_SECRET` with any local values. Sending still works when Reverb is not running: the broadcast is reported
-and skipped.
+`REVERB_APP_SECRET` with any local values.
 
 Staff are `admins` records, separate from app members (`users`). Locally, `migrate:fresh --seed`
 creates a demo admin: `admin@arogaro.test` / `password`. To add another staff login, run
@@ -53,7 +52,7 @@ Send `Authorization: Bearer <token>` on authenticated routes. v1 accepts +975 (B
 | POST | `/api/v1/matches/{id}/messages` | Multipart for media. `type` `text` with `body` (up to 2,000 characters); `image` with an `image` file (jpg, png or webp, up to 8 MB and 4096 px a side, stored as a JPEG of at most 1600 px with its metadata removed); or `voice` with a `voice` file (AAC in an `.m4a`/MP4 container, up to 3 MB) and `duration` (seconds, 1–120). Optional `client_id` (UUID). 201 `{data: message}`; a repeated `client_id` returns the stored message with 200 (any file sent with the repeat is discarded), and one already used in another conversation is a 422 on `client_id`. |
 | GET | `/api/v1/matches/{id}/messages/{messageId}/media` | The image (`image/jpeg`) or voice note (`audio/mp4`) of a message in this conversation, at the message's `media_url`. Needs the member's Bearer token (not a public link); answers `Range` requests with 206. 404 for a text message or another conversation's message. |
 | POST | `/api/v1/matches/{id}/read` | `up_to` (a message id in this conversation, else 422). Marks the messages you received up to it as read. `{data: {match_id, up_to, read_at, unread_count}}`, where `unread_count` is what arrived after `up_to`. |
-| POST | `/api/v1/broadcasting/auth` | Pusher-protocol channel auth for Reverb: `socket_id`, `channel_name`. A member may subscribe only to `private-members.{their id}`; another member's channel is 403, a revoked token 401, a suspended or banned member 403. |
+| POST | `/api/v1/broadcasting/auth` | Pusher-protocol channel auth for Reverb: `socket_id`, `channel_name`. A member may subscribe only to `private-members.{their id}`; another member's channel is 403, a revoked token 401, a suspended or banned member 403. Shares the 240-per-minute chat-reads limit (lists, mark-read, media). The framework also answers GET on this route. |
 | POST | `/api/v1/auth/logout` | Revokes the current token only. |
 
 - A suspended or banned member gets 403 `{"message", "status"}` from verify and from every authenticated route.
@@ -79,12 +78,13 @@ Send `Authorization: Bearer <token>` on authenticated routes. v1 accepts +975 (B
 - **Real-time.** The app connects to Reverb (`ws(s)://{REVERB_HOST}:{REVERB_PORT}/app/{REVERB_APP_KEY}`, Pusher protocol), authorizes `private-members.{id}` through `/api/v1/broadcasting/auth` with its Bearer token, and listens for two events. The socket only notifies; HTTP stays the source of truth, so on an event (or after reconnecting) the app refetches and de-duplicates by id.
   - `message.sent` `{id, match_id, sender_id}`, to the recipient: fetch `GET /matches/{match_id}/messages?after=<last id>`. No text or media link travels over the socket.
   - `messages.read` `{match_id, reader_id, up_to, read_at}`, to the sender, once per mark-read that changed something.
-  - Broadcasts are sent synchronously with 2-second timeouts; a Reverb failure is reported and never fails the request. No push notifications: a closed app learns of new messages when it is next opened.
+  - Broadcasts are sent synchronously, with a 2-second connect timeout and a 2-second response timeout; a Reverb failure is reported and never fails the request. No push notifications: a closed app learns of new messages when it is next opened.
 
 ## Deploy checklist
 
 - Run `php artisan reverb:start` as a second always-running process (Supervisor or the platform's worker), next to the web server.
-- Proxy it for `wss` (TLS at the web server or load balancer, forwarding to Reverb's `REVERB_SERVER_HOST`/`REVERB_SERVER_PORT`), and set `REVERB_HOST`, `REVERB_PORT=443` and `REVERB_SCHEME=https` to that public address so the API can reach it.
+- Proxy it for `wss` (TLS at the web server or load balancer, forwarding to Reverb's `REVERB_SERVER_HOST`/`REVERB_SERVER_PORT`), so the mobile app connects to its public `wss://` address (host, port 443).
+- Point the API server at Reverb's internal address instead: `REVERB_HOST=127.0.0.1`, `REVERB_SCHEME=http` and `REVERB_PORT` set to the port of `reverb:start`. The server's `REVERB_*` host, port and scheme are therefore not the values the app uses.
 - Set `BROADCAST_CONNECTION=reverb` and production `REVERB_APP_ID`, `REVERB_APP_KEY` and `REVERB_APP_SECRET`.
 - Run `php artisan schedule:run` every minute (expired sign-in codes are pruned).
 
