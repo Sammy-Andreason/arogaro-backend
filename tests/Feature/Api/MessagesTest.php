@@ -316,6 +316,7 @@ class MessagesTest extends TestCase
             'matches.messages.index' => 'throttle:chat-reads',
             'matches.messages.store' => 'throttle:messages',
             'matches.read' => 'throttle:chat-reads',
+            'matches.messages.media' => 'throttle:chat-reads',
         ];
 
         foreach ($limiters as $name => $limiter) {

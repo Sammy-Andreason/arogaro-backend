@@ -7,8 +7,9 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * A new message. A body of only whitespace arrives as null (the global TrimStrings and ConvertEmptyStringsToNull
- * middleware), so `required_if` also refuses it.
+ * A new message: a text `body`, an `image` file, or a `voice` file with its `duration` in seconds. Each field is
+ * refused on the other types, so an image or voice note never carries a body. A body of only whitespace arrives as
+ * null (the global TrimStrings and ConvertEmptyStringsToNull middleware), so `required_if` also refuses it.
  */
 class StoreMessageRequest extends FormRequest
 {
@@ -17,9 +18,37 @@ class StoreMessageRequest extends FormRequest
      */
     public function rules(): array
     {
+        $text = MessageType::Text->value;
+        $image = MessageType::Image->value;
+        $voice = MessageType::Voice->value;
+
         return [
             'type' => ['required', Rule::enum(MessageType::class)],
-            'body' => ['nullable', 'required_if:type,'.MessageType::Text->value, 'string', 'max:'.config('chat.message_max_length')],
+            'body' => ['nullable', "prohibited_unless:type,{$text}", "required_if:type,{$text}", 'string', 'max:'.config('chat.message_max_length')],
+            'image' => [
+                'bail',
+                "prohibited_unless:type,{$image}",
+                "required_if:type,{$image}",
+                'file',
+                'mimes:jpg,jpeg,png,webp',
+                'max:'.config('chat.image_max_kilobytes'),
+            ],
+            'voice' => [
+                'bail',
+                "prohibited_unless:type,{$voice}",
+                "required_if:type,{$voice}",
+                'file',
+                'mimetypes:'.implode(',', config('chat.voice_mime_types')),
+                'max:'.config('chat.voice_max_kilobytes'),
+            ],
+            'duration' => [
+                'bail',
+                "prohibited_unless:type,{$voice}",
+                "required_if:type,{$voice}",
+                'integer',
+                'min:1',
+                'max:'.config('chat.voice_max_seconds'),
+            ],
             'client_id' => ['nullable', 'uuid'],
         ];
     }
@@ -32,6 +61,15 @@ class StoreMessageRequest extends FormRequest
         return [
             'body.required_if' => 'Write a message first.',
             'body.max' => 'Messages can be up to '.config('chat.message_max_length').' characters.',
+            'image.required_if' => 'Choose a photo to send.',
+            'image.mimes' => 'Choose a JPG, PNG or WebP photo.',
+            'image.max' => 'Photos can be up to '.intdiv(config('chat.image_max_kilobytes'), 1024).' MB.',
+            'voice.required_if' => 'Record a voice note first.',
+            'voice.mimetypes' => 'Send the voice note as an M4A recording.',
+            'voice.max' => 'Voice notes can be up to '.intdiv(config('chat.voice_max_kilobytes'), 1024).' MB.',
+            'duration.required_if' => 'Record a voice note first.',
+            'duration.min' => 'Record a voice note first.',
+            'duration.max' => 'Voice notes can be up to '.intdiv(config('chat.voice_max_seconds'), 60).' minutes.',
         ];
     }
 }

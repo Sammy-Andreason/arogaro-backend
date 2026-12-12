@@ -30,9 +30,11 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\HasApiTokens;
 use LogicException;
+use Throwable;
 
 /**
  * An AroGaro member: someone who signs in to the mobile app with their phone.
@@ -355,11 +357,16 @@ class User extends Authenticatable
      * first time, with `wasRecentlyCreated` false, and writes nothing. Without a `clientId` every call inserts, because
      * null never collides in the unique index.
      *
+     * Text needs a body; an image needs a file; a voice note needs a file and a duration. Only text keeps a body and only
+     * a voice note keeps a duration. The file is stored before the insert and deleted again when the insert fails or
+     * finds an earlier message with the same `clientId`, so no file outlives its row.
+     *
      * The insert is not wrapped in a transaction: a unique violation inside one aborts it on Postgres, and the
      * re-read of the first message would then fail.
      *
      * @throws ConversationUnavailable when the match is not visible to this member
-     * @throws ValidationException when the `clientId` was already used for a message in another match
+     * @throws ValidationException when the content the type needs is missing, the image cannot be read, or the
+     *                             `clientId` was already used for a message in another match
      */
     public function sendMessage(
         UserMatch $match,
@@ -373,16 +380,59 @@ class User extends Authenticatable
             throw new ConversationUnavailable;
         }
 
-        $message = $this->messagesSent()->createOrFirst(
-            ['client_id' => $clientId],
-            ['match_id' => $match->id, 'type' => $type, 'body' => $body, 'duration' => $duration],
-        );
+        $this->ensureMessageHasContent($type, $body, $file, $duration);
+
+        $mediaPath = $type === MessageType::Text ? null : Message::storeMedia($match, $type, $file);
+
+        try {
+            $message = $this->messagesSent()->createOrFirst(['client_id' => $clientId], [
+                'match_id' => $match->id,
+                'type' => $type,
+                'body' => $type === MessageType::Text ? $body : null,
+                'media_path' => $mediaPath,
+                'duration' => $type === MessageType::Voice ? $duration : null,
+            ]);
+        } catch (Throwable $exception) {
+            $this->deleteUnusedMedia($mediaPath);
+
+            throw $exception;
+        }
+
+        if (! $message->wasRecentlyCreated) {
+            $this->deleteUnusedMedia($mediaPath);
+        }
 
         if ($message->match_id !== $match->id) {
             throw ValidationException::withMessages(['client_id' => 'This message was already sent in another conversation.']);
         }
 
         return $message;
+    }
+
+    /**
+     * @throws ValidationException when the type's body, file or duration is missing
+     */
+    private function ensureMessageHasContent(MessageType $type, ?string $body, ?UploadedFile $file, ?int $duration): void
+    {
+        $missing = match ($type) {
+            MessageType::Text => $body === null || trim($body) === '' ? ['body' => 'Write a message first.'] : [],
+            MessageType::Image => $file === null ? ['image' => 'Choose a photo to send.'] : [],
+            MessageType::Voice => array_filter([
+                'voice' => $file === null ? 'Record a voice note first.' : null,
+                'duration' => $duration === null ? 'Record a voice note first.' : null,
+            ]),
+        };
+
+        if ($missing !== []) {
+            throw ValidationException::withMessages($missing);
+        }
+    }
+
+    private function deleteUnusedMedia(?string $path): void
+    {
+        if ($path !== null) {
+            Storage::disk('local')->delete($path);
+        }
     }
 
     /**

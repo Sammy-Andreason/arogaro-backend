@@ -33,7 +33,7 @@ class MessageFactory extends Factory
         return $this->state(fn (): array => [
             'type' => MessageType::Image,
             'body' => null,
-            'media_path' => 'messages/'.fake()->uuid().'.jpg',
+            'media_path' => fn (array $attributes): string => "chat/{$attributes['match_id']}/".fake()->uuid().'.jpg',
         ]);
     }
 
@@ -42,7 +42,7 @@ class MessageFactory extends Factory
         return $this->state(fn (): array => [
             'type' => MessageType::Voice,
             'body' => null,
-            'media_path' => 'messages/'.fake()->uuid().'.m4a',
+            'media_path' => fn (array $attributes): string => "chat/{$attributes['match_id']}/".fake()->uuid().'.m4a',
             'duration' => fake()->numberBetween(1, config('chat.voice_max_seconds')),
         ]);
     }

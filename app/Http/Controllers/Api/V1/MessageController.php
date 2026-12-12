@@ -32,11 +32,19 @@ class MessageController extends Controller
      */
     public function store(StoreMessageRequest $request, UserMatch $conversation): JsonResponse
     {
+        $type = $request->enum('type', MessageType::class);
+
         $message = $request->user()->sendMessage(
             $conversation,
-            $request->enum('type', MessageType::class),
+            $type,
             $request->validated('body'),
-            clientId: $request->validated('client_id'),
+            match ($type) {
+                MessageType::Image => $request->file('image'),
+                MessageType::Voice => $request->file('voice'),
+                MessageType::Text => null,
+            },
+            $type === MessageType::Voice ? $request->integer('duration') : null,
+            $request->validated('client_id'),
         );
 
         return MessageResource::make($message)

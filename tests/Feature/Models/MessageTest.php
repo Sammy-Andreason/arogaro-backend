@@ -9,6 +9,8 @@ use App\Models\Message;
 use App\Models\User;
 use App\Models\UserMatch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -141,5 +143,52 @@ class MessageTest extends TestCase
         $this->assertNull($ownMessage->fresh()->read_at);
         $this->assertNull($elsewhere->fresh()->read_at);
         $this->assertNull($afterUpTo->fresh()->read_at);
+    }
+
+    /**
+     * @return array<string, array{MessageType, ?string, bool, ?int, string}>
+     */
+    public static function brokenMessages(): array
+    {
+        return [
+            'text without a body' => [MessageType::Text, null, false, null, 'body'],
+            'image without a file' => [MessageType::Image, null, false, null, 'image'],
+            'voice without a file' => [MessageType::Voice, null, false, 2, 'voice'],
+            'voice without a duration' => [MessageType::Voice, null, true, null, 'duration'],
+        ];
+    }
+
+    #[DataProvider('brokenMessages')]
+    public function test_a_message_missing_its_content_is_refused(MessageType $type, ?string $body, bool $withFile, ?int $duration, string $field): void
+    {
+        Storage::fake('local');
+        [$sender, $recipient] = User::factory()->count(2)->create()->all();
+        $match = UserMatch::between($sender, $recipient);
+        $file = $withFile ? UploadedFile::fake()->createWithContent('note.m4a', file_get_contents(base_path('tests/Fixtures/voice-note.m4a'))) : null;
+
+        try {
+            $sender->sendMessage($match, $type, $body, $file, $duration);
+            $this->fail('The message was sent.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey($field, $exception->errors());
+        }
+
+        $this->assertDatabaseCount('messages', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_only_text_keeps_a_body_and_only_voice_keeps_a_duration(): void
+    {
+        Storage::fake('local');
+        [$sender, $recipient] = User::factory()->count(2)->create()->all();
+        $match = UserMatch::between($sender, $recipient);
+
+        $image = $sender->sendMessage($match, MessageType::Image, 'Caption', UploadedFile::fake()->image('a.jpg', 400, 400), 5);
+        $text = $sender->sendMessage($match, MessageType::Text, 'Hi', duration: 5);
+
+        $this->assertNull($image->body);
+        $this->assertNull($image->duration);
+        $this->assertNull($text->duration);
+        $this->assertNull($text->media_path);
     }
 }

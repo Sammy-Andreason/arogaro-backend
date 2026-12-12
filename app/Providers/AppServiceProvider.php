@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Enums\MessageType;
 use App\Exceptions\ConversationUnavailable;
 use App\Models\UserMatch;
 use App\Rules\BhutanPhoneNumber;
@@ -55,6 +56,10 @@ class AppServiceProvider extends ServiceProvider
             'messages',
             Limit::perMinute(config('chat.messages_per_minute')),
         ));
+
+        RateLimiter::for('chat-media', fn (Request $request): Limit => in_array($request->input('type'), [MessageType::Image->value, MessageType::Voice->value], true)
+            ? $this->perMember($request, 'chat-media', Limit::perMinute(config('chat.media_messages_per_minute')))
+            : Limit::none());
 
         RateLimiter::for('chat-reads', fn (Request $request): Limit => $this->perMember(
             $request,

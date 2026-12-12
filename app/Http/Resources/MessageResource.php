@@ -7,7 +7,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * One message as either member of the match sees it. `media_url` stays null until media messages exist.
+ * One message as either member of the match sees it. `media_url` needs the member's token; it is null for text.
  *
  * @mixin Message
  */
@@ -24,7 +24,7 @@ class MessageResource extends JsonResource
             'sender_id' => $this->sender_id,
             'type' => $this->type,
             'body' => $this->body,
-            'media_url' => null,
+            'media_url' => $this->mediaUrl(),
             'duration' => $this->duration,
             'client_id' => $this->client_id,
             'sent_at' => $this->created_at->toIso8601String(),

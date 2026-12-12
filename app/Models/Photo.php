@@ -3,8 +3,8 @@
 namespace App\Models;
 
 use App\Enums\PhotoStatus;
+use App\Support\ImageReencoder;
 use Database\Factories\PhotoFactory;
-use GdImage;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
@@ -109,7 +109,12 @@ class Photo extends Model
 
         $path = "photos/{$member->id}/".Str::uuid().'.jpg';
 
-        if (! Storage::disk('public')->put($path, self::normalisedJpeg($file))) {
+        if (! Storage::disk('public')->put($path, ImageReencoder::toJpeg(
+            $file,
+            config('profile.photo_stored_max_side'),
+            config('profile.photo_jpeg_quality'),
+            'photo',
+        ))) {
             throw new RuntimeException('The photo could not be stored.');
         }
 
@@ -182,100 +187,6 @@ class Photo extends Model
         if ($member->photos()->reorder()->count() >= $maxPhotos) {
             throw ValidationException::withMessages(['photo' => "You can have at most {$maxPhotos} photos."]);
         }
-    }
-
-    /**
-     * Decode the upload, shrink it onto a white canvas, turn it upright and encode it as a JPEG. Re-encoding drops all
-     * metadata, including any GPS location.
-     *
-     * @throws ValidationException When the image cannot be decoded.
-     */
-    private static function normalisedJpeg(UploadedFile $file): string
-    {
-        $source = @imagecreatefromstring($file->get());
-
-        if ($source === false) {
-            throw ValidationException::withMessages(['photo' => 'This image could not be read.']);
-        }
-
-        $image = self::flattenedAtStoredSize($source);
-        unset($source);
-
-        if ($file->getMimeType() === 'image/jpeg') {
-            $exif = @exif_read_data($file->getRealPath()) ?: [];
-            $image = self::orientedUpright($image, $exif['Orientation'] ?? null);
-        }
-
-        return self::encodedJpeg($image);
-    }
-
-    /**
-     * Copy the image onto a white canvas no longer than the stored maximum on its longest side, in one resampling
-     * pass. Transparency (alpha or a palette's transparent colour) becomes white.
-     */
-    private static function flattenedAtStoredSize(GdImage $source): GdImage
-    {
-        imagepalettetotruecolor($source);
-
-        $width = imagesx($source);
-        $height = imagesy($source);
-        $scale = min(1, config('profile.photo_stored_max_side') / max($width, $height));
-        $targetWidth = (int) round($width * $scale);
-        $targetHeight = (int) round($height * $scale);
-
-        $canvas = imagecreatetruecolor($targetWidth, $targetHeight);
-        imagefill($canvas, 0, 0, imagecolorallocate($canvas, 255, 255, 255));
-        if (! imagecopyresampled($canvas, $source, 0, 0, 0, 0, $targetWidth, $targetHeight, $width, $height)) {
-            throw new RuntimeException('The photo could not be resized.');
-        }
-
-        return $canvas;
-    }
-
-    /**
-     * Apply the Exif orientation (1–8), including the mirrored ones. GD rotates counter-clockwise, so "rotate 90°
-     * clockwise to view" (6) is -90; 5 (transpose) and 7 (transverse) are a rotation followed by a horizontal flip.
-     */
-    private static function orientedUpright(GdImage $image, mixed $orientation): GdImage
-    {
-        [$angle, $flip] = match ($orientation) {
-            2 => [0, IMG_FLIP_HORIZONTAL],
-            3 => [180, null],
-            4 => [0, IMG_FLIP_VERTICAL],
-            5 => [-90, IMG_FLIP_HORIZONTAL],
-            6 => [-90, null],
-            7 => [90, IMG_FLIP_HORIZONTAL],
-            8 => [90, null],
-            default => [0, null],
-        };
-
-        if ($angle !== 0) {
-            $image = imagerotate($image, $angle, 0) ?: throw new RuntimeException('The photo could not be rotated.');
-        }
-
-        if ($flip !== null && ! imageflip($image, $flip)) {
-            throw new RuntimeException('The photo could not be flipped.');
-        }
-
-        return $image;
-    }
-
-    private static function encodedJpeg(GdImage $image): string
-    {
-        ob_start();
-
-        try {
-            $encoded = imagejpeg($image, null, config('profile.photo_jpeg_quality'));
-            $bytes = ob_get_contents();
-        } finally {
-            ob_end_clean();
-        }
-
-        if (! $encoded || $bytes === false || $bytes === '') {
-            throw new RuntimeException('The photo could not be encoded.');
-        }
-
-        return $bytes;
     }
 
     private function recordReview(Admin $admin, PhotoStatus $status, ?string $rejectionReason = null): void
