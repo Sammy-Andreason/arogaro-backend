@@ -254,6 +254,16 @@ class MessageMediaTest extends TestCase
         $this->fetchMedia($this->sender, $foreign)->assertNotFound();
     }
 
+    public function test_media_needs_a_token_without_an_accept_header(): void
+    {
+        $message = $this->sendImage();
+
+        $this->app['auth']->forgetGuards();
+        $this->flushHeaders()->get(route('matches.messages.media', [$this->match, $message]))
+            ->assertUnauthorized()
+            ->assertExactJson(['message' => 'Unauthenticated.']);
+    }
+
     public function test_media_is_unavailable_after_a_block(): void
     {
         $message = $this->sendImage();

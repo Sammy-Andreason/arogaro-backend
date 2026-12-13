@@ -21,6 +21,9 @@ return Application::configure(basePath: dirname(__DIR__))
         'middleware' => ['api', 'auth:sanctum', 'throttle:chat-reads', EnsureMemberIsActive::class],
     ])
     ->withMiddleware(function (Middleware $middleware): void {
+        // No `login` route exists: guests get a 401 (JSON under api/*), and the Filament panel redirects to its own login page.
+        $middleware->redirectGuestsTo(null);
+
         // Refuse locked-out and unfinished members before route bindings run, so they get 403 / 409, not a binding's 404.
         $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: EnsureMemberIsActive::class);
         $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: EnsureMemberIsOnboarded::class);

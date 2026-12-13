@@ -122,6 +122,13 @@ class BroadcastingTest extends TestCase
         $this->authorize($member, "private-members.{$member->id}", $token)->assertUnauthorized();
     }
 
+    public function test_a_guest_without_an_accept_header_cannot_authorize(): void
+    {
+        $this->post('/api/v1/broadcasting/auth', ['socket_id' => '1234.5678', 'channel_name' => 'private-members.1'])
+            ->assertUnauthorized()
+            ->assertExactJson(['message' => 'Unauthenticated.']);
+    }
+
     public function test_a_banned_member_cannot_authorize(): void
     {
         $member = User::factory()->banned()->create();

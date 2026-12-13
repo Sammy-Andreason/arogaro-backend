@@ -19,6 +19,11 @@ class MeTest extends TestCase
         $this->getJson(route('me.show'))->assertUnauthorized();
     }
 
+    public function test_requires_token_without_an_accept_header(): void
+    {
+        $this->get(route('me.show'))->assertUnauthorized()->assertExactJson(['message' => 'Unauthenticated.']);
+    }
+
     public function test_returns_current_member(): void
     {
         $member = User::factory()->create(['first_name' => 'Tshering']);
