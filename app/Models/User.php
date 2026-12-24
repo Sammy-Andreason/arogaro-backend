@@ -6,12 +6,15 @@ use App\Enums\AccountStatus;
 use App\Enums\Dzongkhag;
 use App\Enums\Gender;
 use App\Enums\Language;
+use App\Enums\MessageType;
 use App\Enums\PhotoStatus;
 use App\Enums\Purpose;
 use App\Enums\Qualification;
 use App\Enums\ReportReason;
 use App\Enums\SwipeAction;
 use App\Enums\ZodiacSign;
+use App\Events\MessageSent;
+use App\Exceptions\ConversationUnavailable;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -24,10 +27,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 use Laravel\Sanctum\HasApiTokens;
 use LogicException;
 
@@ -98,6 +103,15 @@ class User extends Authenticatable
             'verified_at' => 'datetime',
             'last_active_at' => 'datetime',
         ];
+    }
+
+    /**
+     * The name of a member's private broadcast channel (without the `private-` prefix). The registration in
+     * `routes/channels.php` matches it.
+     */
+    public static function memberChannel(int $memberId): string
+    {
+        return 'members.'.$memberId;
     }
 
     /**
@@ -189,6 +203,14 @@ class User extends Authenticatable
     public function reportsAgainst(): HasMany
     {
         return $this->hasMany(Report::class, 'reported_id');
+    }
+
+    /**
+     * @return HasMany<Message, $this>
+     */
+    public function messagesSent(): HasMany
+    {
+        return $this->hasMany(Message::class, 'sender_id');
     }
 
     /**
@@ -337,6 +359,39 @@ class User extends Authenticatable
 
             return $report;
         }, 3);
+    }
+
+    /**
+     * Send a message to the other member of a match, once this member may write in it. What makes a valid message, the
+     * file and the insert are {@see Message::createWithMedia()}; a repeated `clientId` (a retry) returns the message
+     * stored the first time, with `wasRecentlyCreated` false, and writes nothing.
+     *
+     * A new message is broadcast to the recipient with {@see MessageSent}; a `clientId` repeat is not broadcast again.
+     *
+     * @throws ConversationUnavailable when the match is not visible to this member
+     * @throws InvalidArgumentException when the content the type needs is missing
+     * @throws ValidationException when the image cannot be read or is too large, or the `clientId` was already used for
+     *                             a message in another match
+     */
+    public function sendMessage(
+        UserMatch $match,
+        MessageType $type,
+        ?string $body = null,
+        ?UploadedFile $file = null,
+        ?int $duration = null,
+        ?string $clientId = null,
+    ): Message {
+        if (! UserMatch::visibleTo($this)->whereKey($match->id)->exists()) {
+            throw new ConversationUnavailable;
+        }
+
+        $message = Message::createWithMedia($this, $match, $type, $body, $file, $duration, $clientId);
+
+        if ($message->wasRecentlyCreated) {
+            MessageSent::dispatch($message->setRelation('match', $match));
+        }
+
+        return $message;
     }
 
     /**

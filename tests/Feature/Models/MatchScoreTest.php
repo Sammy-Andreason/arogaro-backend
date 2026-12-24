@@ -10,7 +10,6 @@ use App\Models\Interest;
 use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -218,13 +217,6 @@ class MatchScoreTest extends TestCase
         $candidate = $this->withInterests($this->member(), [$interest]);
         $weights = Setting::matchWeights();
 
-        $queries = 0;
-        DB::listen(function () use (&$queries): void {
-            $queries++;
-        });
-
-        $viewer->matchScoreFor($candidate, $weights);
-
-        $this->assertSame(0, $queries);
+        $this->assertSame(0, $this->queriesDuring(fn () => $viewer->matchScoreFor($candidate, $weights)));
     }
 }

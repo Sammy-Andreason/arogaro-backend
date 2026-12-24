@@ -2,10 +2,14 @@
 
 namespace App\Providers;
 
+use App\Enums\MessageType;
+use App\Exceptions\ConversationUnavailable;
+use App\Models\UserMatch;
 use App\Rules\BhutanPhoneNumber;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -35,11 +39,33 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(config('otp.verifies_per_ip_per_minute')),
         ));
 
-        RateLimiter::for('photo-uploads', fn (Request $request): Limit => Limit::perMinute(config('profile.photo_uploads_per_minute'))
-            ->by('photo-upload:'.($request->user()?->id ?: $request->ip())));
+        RateLimiter::for('photo-uploads', fn (Request $request): Limit => $this->perMember(
+            $request,
+            'photo-upload',
+            Limit::perMinute(config('profile.photo_uploads_per_minute')),
+        ));
 
-        RateLimiter::for('reports', fn (Request $request): Limit => Limit::perHour(config('safety.reports_per_hour'))
-            ->by('reports:'.($request->user()?->id ?: $request->ip())));
+        RateLimiter::for('reports', fn (Request $request): Limit => $this->perMember(
+            $request,
+            'reports',
+            Limit::perHour(config('safety.reports_per_hour')),
+        ));
+
+        RateLimiter::for('messages', fn (Request $request): array => array_filter([
+            $this->perMember($request, 'messages', Limit::perMinute(config('chat.messages_per_minute'))),
+            is_string($type = $request->input('type')) && MessageType::tryFrom($type)?->hasMedia()
+                ? $this->perMember($request, 'chat-media', Limit::perMinute(config('chat.media_messages_per_minute')))
+                : null,
+        ]));
+
+        RateLimiter::for('chat-reads', fn (Request $request): Limit => $this->perMember(
+            $request,
+            'chat-reads',
+            Limit::perMinute(config('chat.chat_reads_per_minute')),
+        ));
+
+        Route::bind('conversation', fn (string $value): UserMatch => UserMatch::visibleTo(request()->user())->find($value)
+            ?? throw new ConversationUnavailable);
     }
 
     /**
@@ -55,5 +81,13 @@ class AppServiceProvider extends ServiceProvider
             $phone === null ? null : $perPhone->by('phone:'.$phone),
             $perIp->by('ip:'.$request->ip()),
         ]);
+    }
+
+    /**
+     * Key a limit by the signed-in member (by IP when there is none), under the given prefix.
+     */
+    private function perMember(Request $request, string $name, Limit $limit): Limit
+    {
+        return $limit->by($name.':'.($request->user()?->id ?: $request->ip()));
     }
 }

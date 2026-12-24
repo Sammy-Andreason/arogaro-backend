@@ -15,7 +15,6 @@ use App\Models\Setting;
 use App\Models\Swipe;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -277,15 +276,7 @@ class DiscoverTest extends TestCase
         $addCandidates(3);
         $this->discover($viewer)->assertOk();
 
-        $countQueries = function () use ($viewer): int {
-            $queries = 0;
-            DB::listen(function () use (&$queries): void {
-                $queries++;
-            });
-            $this->discover($viewer)->assertOk();
-
-            return $queries;
-        };
+        $countQueries = fn (): int => $this->queriesDuring(fn () => $this->discover($viewer)->assertOk());
 
         $withThree = $countQueries();
         $addCandidates(7);

@@ -16,6 +16,11 @@ class PanelAccessTest extends TestCase
         $this->get('/admin')->assertRedirect('/admin/login');
     }
 
+    public function test_guest_opening_staff_media_is_redirected_to_panel_login(): void
+    {
+        $this->get('/admin/messages/1/media')->assertRedirect('/admin/login');
+    }
+
     public function test_member_session_cannot_reach_panel(): void
     {
         $this->actingAs(User::factory()->create());

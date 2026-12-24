@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use App\Enums\AccountStatus;
+use App\Events\MessagesRead;
 use App\Http\Resources\MatchResource;
+use Carbon\CarbonInterface;
 use Database\Factories\UserMatchFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -13,6 +15,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 
 /**
@@ -77,6 +80,70 @@ class UserMatch extends Model
         return $this->belongsTo(User::class, 'user_two_id');
     }
 
+    /**
+     * The conversation of this match.
+     *
+     * @return HasMany<Message, $this>
+     */
+    public function messages(): HasMany
+    {
+        return $this->hasMany(Message::class, 'match_id');
+    }
+
+    /**
+     * The latest messages of the conversation, oldest first.
+     *
+     * @return Collection<int, Message>
+     */
+    public function latestMessages(int $count): Collection
+    {
+        return $this->messages()->orderByDesc('id')->limit($count)->get()->reverse()->values();
+    }
+
+    /**
+     * One page of the conversation, paged by message id. Without `after`, the newest messages (older than `before`
+     * when given), newest first; with `after`, the oldest messages newer than it, oldest first, so a client catching up
+     * repeats the call with the last id until `has_more` is false.
+     *
+     * @return array{messages: Collection<int, Message>, has_more: bool}
+     */
+    public function messagesPage(?int $before, ?int $after, int $perPage): array
+    {
+        $query = $this->messages()->limit($perPage + 1);
+
+        if ($after !== null) {
+            $query->where('id', '>', $after)->orderBy('id');
+        } else {
+            $query->when($before, fn (Builder $messages, int $before) => $messages->where('id', '<', $before))->orderByDesc('id');
+        }
+
+        $messages = $query->get();
+
+        return ['messages' => $messages->take($perPage), 'has_more' => $messages->count() > $perPage];
+    }
+
+    /**
+     * Mark the messages a member has received in this match as read, up to and including a message id. Messages that
+     * arrive after that id stay unread, so nothing is marked read before the member has seen it.
+     *
+     * When any message changed, the sender is told with {@see MessagesRead}.
+     *
+     * @return int how many messages were marked read
+     */
+    public function markReadBy(User $reader, int $upTo, CarbonInterface $at): int
+    {
+        $marked = $this->messages()
+            ->unreadFor($reader)
+            ->where('id', '<=', $upTo)
+            ->update(['read_at' => $at]);
+
+        if ($marked > 0) {
+            MessagesRead::dispatch($this, $reader, $upTo, $at);
+        }
+
+        return $marked;
+    }
+
     #[Scope]
     protected function involving(Builder $query, User $user): void
     {
@@ -122,8 +189,32 @@ class UserMatch extends Model
         $matches->map(fn (self $match): User => $match->otherUser($viewer))->load(['approvedPhotos', 'interests']);
     }
 
+    /**
+     * Set each match's `latestMessage` relation from its `messages_max_id` (selected with `withMax('messages', 'id')`),
+     * in one query by id rather than through a latest-of-many relation that would recompute the maximum over every
+     * conversation's history.
+     *
+     * @param  Collection<int, self>  $matches
+     */
+    public static function loadLatestMessagesFor(Collection $matches): void
+    {
+        $latestMessages = Message::findMany($matches->pluck('messages_max_id'))->keyBy('match_id');
+
+        foreach ($matches as $match) {
+            $match->setRelation('latestMessage', $latestMessages->get($match->id));
+        }
+    }
+
     public function otherUser(User $user): User
     {
         return $this->user_one_id === $user->id ? $this->userTwo : $this->userOne;
+    }
+
+    /**
+     * The id of the member on the other side of the match from the given member, without loading either.
+     */
+    public function otherMemberId(int $memberId): int
+    {
+        return $this->user_one_id === $memberId ? $this->user_two_id : $this->user_one_id;
     }
 }

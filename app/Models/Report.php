@@ -9,6 +9,7 @@ use Database\Factories\ReportFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -41,6 +42,8 @@ class Report extends Model
     protected function casts(): array
     {
         return [
+            'reporter_id' => 'integer',
+            'reported_id' => 'integer',
             'reason' => ReportReason::class,
             'status' => ReportStatus::class,
             'resolved_at' => 'datetime',
@@ -73,6 +76,41 @@ class Report extends Model
     public function resolver(): BelongsTo
     {
         return $this->belongsTo(Admin::class, 'resolved_by');
+    }
+
+    /**
+     * The latest `chat.report_conversation_length` messages between the reporter and the reported member, oldest first,
+     * with their senders. Found by the pair, not by {@see UserMatch::visibleTo()}, because report-and-block hides the
+     * match from its members while staff still need to read it. Empty when the two never matched or either account was
+     * deleted.
+     *
+     * @return Collection<int, Message>
+     */
+    public function conversation(): Collection
+    {
+        $match = $this->reporter_id === null || $this->reported_id === null
+            ? null
+            : UserMatch::forPair($this->reporter_id, $this->reported_id)->first();
+
+        return $match?->latestMessages((int) config('chat.report_conversation_length'))->load('sender') ?? new Collection;
+    }
+
+    /**
+     * Whether either member of the match has reported the other, which is what lets staff open its conversation.
+     */
+    public static function existsBetweenMembersOf(UserMatch $match): bool
+    {
+        return static::query()->forPair($match->user_one_id, $match->user_two_id)->exists();
+    }
+
+    /**
+     * Reports between two members, filed by either against the other, whichever order their ids are given in.
+     */
+    #[Scope]
+    protected function forPair(Builder $query, int $aId, int $bId): void
+    {
+        $query->where(fn (Builder $pair) => $pair->where(['reporter_id' => $aId, 'reported_id' => $bId])
+            ->orWhere(fn (Builder $reverse) => $reverse->where(['reporter_id' => $bId, 'reported_id' => $aId])));
     }
 
     #[Scope]
